@@ -4,17 +4,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import columnar.exec.row.Row;
-import columnar.exec.row.RowFilter;
+import columnar.Engine;
+import columnar.EngineKind;
+import columnar.ExecConfig;
 import columnar.exec.row.RowHashJoin;
-import columnar.exec.row.RowOperator;
 import columnar.exec.row.RowScan;
-import columnar.exec.vec.VectorFilter;
 import columnar.exec.vec.VectorHashJoin;
-import columnar.exec.vec.VectorOperator;
 import columnar.exec.vec.VectorScan;
 import columnar.expr.BinaryOp;
 import columnar.expr.Expr;
+import columnar.plan.Plan;
 import columnar.storage.InMemoryTable;
 import columnar.types.DataType;
 import columnar.types.Field;
@@ -114,43 +113,23 @@ class JoinSemanticsOracleTest {
         return sql;
     }
 
-    private static List<List<Object>> rowPairs(Expr whereA, Expr whereB, List<String> ka, List<String> kb) {
-        RowOperator probe = whereA == null ? new RowScan(a) : new RowFilter(new RowScan(a), whereA);
-        RowOperator build = whereB == null ? new RowScan(b) : new RowFilter(new RowScan(b), whereB);
-        List<List<Object>> pairs = new ArrayList<>();
-        try (RowHashJoin join = new RowHashJoin(probe, build, ka, kb)) {
-            join.open();
-            Row row;
-            while ((row = join.next()) != null) {
-                pairs.add(List.of(row.getLong(0), row.getLong(6)));
-            }
-        }
-        return pairs;
-    }
-
-    private static List<List<Object>> vectorPairs(Expr whereA, Expr whereB, List<String> ka, List<String> kb) {
-        VectorOperator probe = whereA == null ? new VectorScan(a) : new VectorFilter(new VectorScan(a), whereA);
-        VectorOperator build = whereB == null ? new VectorScan(b) : new VectorFilter(new VectorScan(b), whereB);
-        List<List<Object>> pairs = new ArrayList<>();
-        try (VectorHashJoin join = new VectorHashJoin(probe, build, ka, kb, 64)) {
-            join.open();
-            VectorBatch batch;
-            while ((batch = join.next()) != null) {
-                for (int r = 0; r < batch.rowCount(); r++) {
-                    pairs.add(List.of(((LongVector) batch.column(0)).get(r), ((LongVector) batch.column(6)).get(r)));
-                }
-            }
-        }
-        return pairs;
+    private static List<List<Object>> pairs(EngineKind kind, Expr whereA, Expr whereB, List<String> ka,
+            List<String> kb) {
+        Plan probe = whereA == null ? Plan.scan(a) : Plan.scan(a).filter(whereA);
+        Plan build = whereB == null ? Plan.scan(b) : Plan.scan(b).filter(whereB);
+        Plan plan = probe.join(build, ka, kb).select("a_id", "b_id");
+        return new Engine().execute(plan, ExecConfig.of(kind).batchSize(64)).rows();
     }
 
     private static void check(String on, String where, Expr whereA, Expr whereB, List<String> ka, List<String> kb) {
         ResultTable expected = oracle.query("SELECT a_id, b_id FROM a JOIN b ON " + on
                 + (where == null ? "" : " WHERE " + where));
-        List<List<Object>> rows = rowPairs(whereA, whereB, ka, kb);
-        List<List<Object>> vectors = vectorPairs(whereA, whereB, ka, kb);
-        assertEquals(rows, vectors, "both engines emit the same pairs, in the same order: " + on);
-        var diff = new ResultComparator().compare(expected, ResultTable.of(List.of("a_id", "b_id"), vectors), false);
+        List<List<Object>> reference = pairs(EngineKind.ROW_TUNED, whereA, whereB, ka, kb);
+        for (EngineKind kind : EngineKind.values()) {
+            assertEquals(reference, pairs(kind, whereA, whereB, ka, kb),
+                    kind + " emits the same pairs, in the same order: " + on);
+        }
+        var diff = new ResultComparator().compare(expected, ResultTable.of(List.of("a_id", "b_id"), reference), false);
         assertTrue(diff.isEmpty(), on + ": " + diff.orElse(""));
     }
 
