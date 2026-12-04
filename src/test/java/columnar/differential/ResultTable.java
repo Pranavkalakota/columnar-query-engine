@@ -1,5 +1,6 @@
 package columnar.differential;
 
+import columnar.QueryResult;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.sql.ResultSet;
@@ -55,6 +56,10 @@ public record ResultTable(List<String> columnNames, List<List<Object>> rows) {
             normalized.add(out);
         }
         return new ResultTable(columnNames, normalized);
+    }
+
+    public static ResultTable of(QueryResult result) {
+        return of(result.columnNames(), result.rows());
     }
 
     static Object normalize(Object v) {

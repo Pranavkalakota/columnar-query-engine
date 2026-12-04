@@ -34,7 +34,18 @@ public final class TpchPlans {
             ORDER BY l_returnflag, l_linestatus
             """;
 
-    public static final String Q3_SQL = TpchQ3.ORDERED_SQL;
+    /** Q3 with revenue moved last, where grouping puts it. */
+    public static final String Q3_GROUPED_SQL = """
+            SELECT l_orderkey, o_orderdate, o_shippriority,
+                   sum(l_extendedprice * (1 - l_discount)) AS revenue
+            FROM customer, orders, lineitem
+            WHERE c_mktsegment = 'BUILDING'
+              AND c_custkey = o_custkey AND l_orderkey = o_orderkey
+              AND o_orderdate < DATE '1995-03-15' AND l_shipdate > DATE '1995-03-15'
+            GROUP BY l_orderkey, o_orderdate, o_shippriority
+            """;
+
+    public static final String Q3_SQL = Q3_GROUPED_SQL + "ORDER BY revenue DESC, o_orderdate\nLIMIT 10\n";
 
     private static Expr col(String name) {
         return Expr.col(name);
@@ -74,8 +85,14 @@ public final class TpchPlans {
                 .sort(SortKey.asc("l_returnflag"), SortKey.asc("l_linestatus"));
     }
 
-    /** Builds each join's smaller side, chosen by hand. */
     public static Plan q3(InMemoryTable customer, InMemoryTable orders, InMemoryTable lineitem) {
+        return q3Grouped(customer, orders, lineitem)
+                .sort(SortKey.desc("revenue"), SortKey.asc("o_orderdate"))
+                .limit(10);
+    }
+
+    /** Builds each join's smaller side, chosen by hand. */
+    public static Plan q3Grouped(InMemoryTable customer, InMemoryTable orders, InMemoryTable lineitem) {
         Plan customers = Plan.scan(customer)
                 .filter(col("c_mktsegment").binary(BinaryOp.EQUAL, Expr.lit("BUILDING")));
         Plan early = Plan.scan(orders)
@@ -85,8 +102,6 @@ public final class TpchPlans {
         return late.join(early.join(customers, List.of("o_custkey"), List.of("c_custkey")),
                         List.of("l_orderkey"), List.of("o_orderkey"))
                 .aggregate(List.of("l_orderkey", "o_orderdate", "o_shippriority"),
-                        List.of(Aggregate.sum(discounted(), "revenue")))
-                .sort(SortKey.desc("revenue"), SortKey.asc("o_orderdate"))
-                .limit(10);
+                        List.of(Aggregate.sum(discounted(), "revenue")));
     }
 }

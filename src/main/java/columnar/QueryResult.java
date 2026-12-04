@@ -14,6 +14,11 @@ public record QueryResult(Schema schema, List<List<Object>> rows) {
         return rows.size();
     }
 
+    /** One cell, as the oracle would see it. */
+    public Object value(int row, int column) {
+        return rows.get(row).get(column);
+    }
+
     public List<String> columnNames() {
         return schema.names();
     }
