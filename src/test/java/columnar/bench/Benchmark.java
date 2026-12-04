@@ -51,6 +51,16 @@ public final class Benchmark {
                 times.get(times.size() - 1), sink);
     }
 
+    /** A benchmark that measures a wrong answer measures nothing. */
+    public static void agree(Result... results) {
+        for (int i = 1; i < results.length; i++) {
+            if (!results[0].last().equals(results[i].last())) {
+                throw new IllegalStateException("engines disagree:\n" + results[0].name() + " "
+                        + results[0].last() + "\n" + results[i].name() + " " + results[i].last());
+            }
+        }
+    }
+
     /** Clears the previous engine's garbage before timing this one. */
     private static void settle() {
         System.gc();
