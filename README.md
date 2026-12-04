@@ -98,10 +98,11 @@ batch size (1, 2, 3, 7, 64, 1000, 1024, 1025, 65536), thread count, optimizer
 rules on and off, zone maps on and off, and source format. Most real bugs show
 up as one failing cell in such a matrix rather than in a hand-written test.
 
-Today only part of it runs. Q1, Q3 and Q6 are each written once as a plan and
-checked against DuckDB on all three engines at batch sizes 1, 7 and 1025. The
-other batch sizes come next; threads, optimizer rules, zone maps and source
-formats have no axis yet, because those parts are not built.
+Two of those axes run today. `EquivalenceMatrixTest` puts 15 queries, TPC-H
+Q1, Q3 and Q6 plus eleven over synthetic tables with NULLs in every column,
+through all three engines at all nine batch sizes: 405 cells, each checked
+against DuckDB. Threads, optimizer rules, zone maps and source formats have no
+axis yet, because those parts are not built.
 
 ## Build
 

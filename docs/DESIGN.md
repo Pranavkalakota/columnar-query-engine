@@ -500,6 +500,42 @@ A scan that names columns is planned as a scan followed by a projection. The
 in-memory table holds every column anyway, so this saves nothing yet; it is
 the hook where a columnar file format will read only the named columns.
 
+## Picking columns copies nothing, on either engine
+
+A projection that only picks columns, which is what a scan naming its columns
+becomes, has nothing to compute. The vector engine already hands the same
+vectors on. The row engine first routed it through `RowProject`, which runs
+each picked value through the expression interpreter and boxes it into a fresh
+row object, once per row. That would have charged `ROW_TUNED` for work that
+has nothing to do with being row-at-a-time, the same trap as the row join that
+once copied every probe row before checking its key.
+
+`RowSelect` is a view instead: the row it hands on is the input row with its
+column numbers remapped, so a typed getter on it is one array lookup and one
+call. The planner uses it for any projection made only of column references,
+and keeps `RowProject` for real expressions.
+
+## A table knows whether it is already cut to a size
+
+The engine skips recutting a table that is already in the requested shape.
+"In shape" means every batch holds exactly that many rows, except the last,
+which may hold fewer. A table assembled from uneven batches reports no size at
+all, so the engine always recuts it; checking only the first batch would have
+let such a table through and quietly ignored the configured batch size.
+
+## The equivalence matrix
+
+Every query in `EquivalenceMatrixTest` carries its SQL for DuckDB and a plan
+for the engine, and runs on all three engines at the nine batch sizes the PRD
+lists. That is 405 cells, and each one is compared with the oracle, not merely
+with the other engines. Agreement among engines would miss a bug they share.
+
+Eleven of the fifteen queries run over synthetic tables of 70,000 and 600 rows
+with NULLs in every column, strings that include accents and emoji, and
+duplicate join keys. The tables are loaded in batches of 997, a size no
+configuration uses, so every cell runs on a freshly recut table rather than
+the shape it was loaded in.
+
 ## Known divergences from the oracle
 
 - `SUM` over an integer column returns `INT64` here and `HUGEINT` in DuckDB.

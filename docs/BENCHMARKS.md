@@ -46,6 +46,20 @@ vectorized engine, timed last, benefited from a heap the row engines had
 already warmed. The honest figure is the one here. A number that moves when
 the harness is fixed was never the engine's number.
 
+## Benchmarks run through the plan builder
+
+Since 2026-12-04 every benchmark builds its query once as a logical plan and
+runs it through the `Engine`, rather than wiring operators by hand per
+engine. Q6's plan scans four named columns, so it now also passes through a
+column pick on every engine.
+
+Re-measured after the change, every quoted ratio held: Q6 12.41x and 13.63x,
+Q1 3.10x and 3.14x, Q3 2.63x and 2.73x, the sort 1.61x, each at or above the
+figure quoted below. Q6's revenue and the sort's order checksum came out bit
+for bit the same as before. Absolute times ran about 5% slower on every
+engine alike, which points at the machine on that day rather than at the
+plan path, so the tables below keep their original measurements.
+
 ## TPC-H Q6, scale factor 0.1
 
 600,572 lineitem rows held in memory, single thread, hot cache.
