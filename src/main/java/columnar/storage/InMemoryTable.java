@@ -18,11 +18,13 @@ public final class InMemoryTable {
     private final Schema schema;
     private final List<VectorBatch> batches;
     private final long rowCount;
+    private final int batchSize;
 
     private InMemoryTable(Schema schema, List<VectorBatch> batches, long rowCount) {
         this.schema = schema;
         this.batches = Collections.unmodifiableList(batches);
         this.rowCount = rowCount;
+        this.batchSize = batches.isEmpty() ? 0 : batches.get(0).capacity();
     }
 
     /** Builds a table from existing batches. */
@@ -69,6 +71,19 @@ public final class InMemoryTable {
     /** Total rows across every batch. */
     public long rowCount() {
         return rowCount;
+    }
+
+    /** The rows per batch this table was cut into. */
+    public int batchSize() {
+        return batchSize;
+    }
+
+    /** The same rows cut into batches of another size, copied. */
+    public InMemoryTable withBatchSize(int size) {
+        if (size < 1) {
+            throw new IllegalArgumentException("batch size must be positive: " + size);
+        }
+        return size == batchSize ? this : Rechunk.into(this, size);
     }
 
     public int batchCount() {
