@@ -46,6 +46,10 @@ Work in progress. What is in the repository so far:
 - A row-at-a-time `GROUP BY`, so the vectorized one has a baseline
 - `ORDER BY` on both engines, with DuckDB's NULL and string ordering
 - Inner hash joins and `LIMIT` on both engines, enough to run TPC-H Q3
+- A plan builder and an `Engine` entry point, so one plan runs on any engine
+  through an `ExecConfig` (engine kind, batch size)
+- An equivalence matrix: every test query on all three engines at batch sizes
+  1, 2, 3, 7, 64, 1000, 1024, 1025 and 65536, each cell checked against DuckDB
 
 Not built yet: outer and semi joins, the columnar file format, the SQL
 frontend, the optimizer, the Parquet reader, spilling to disk, and parallel
@@ -137,9 +141,10 @@ land within a stated factor and explain the gap.
 ## Intended layout
 
 Where the pieces are meant to go. Today `types/`, `vector/`, `storage/csv/`,
-`expr/` (with `expr/vec/` kernels) and `exec/` (`row/`, `vec/` and `agg/`)
-exist, along with the differential tests and benchmarks under `src/test`;
-`plan/`, `sql/`, `cli/`, `storage/colfile/` and `storage/parquet/` are the
+`expr/` (with `expr/vec/` kernels), `exec/` (`row/`, `vec/` and `agg/`) and a
+single-node `plan/` builder exist, along with the differential tests and
+benchmarks under `src/test`; the `plan/` logical, optimizer and physical
+layers, `sql/`, `cli/`, `storage/colfile/` and `storage/parquet/` are the
 target.
 
 ```
