@@ -28,6 +28,25 @@ public final class VectorBatch {
         return new VectorBatch(schema, columns, capacity);
     }
 
+    public static VectorBatch wrap(Schema schema, ColumnVector[] columns, int rowCount) {
+        if (columns.length != schema.size()) {
+            throw new IllegalArgumentException(columns.length + " vectors for " + schema.size() + " columns");
+        }
+        for (int i = 0; i < columns.length; i++) {
+            if (columns[i].type() != schema.type(i)) {
+                throw new IllegalArgumentException("column " + schema.field(i).name() + " is "
+                        + schema.type(i) + " but its vector holds " + columns[i].type());
+            }
+            if (columns[i].capacity() < rowCount) {
+                throw new IllegalArgumentException("column " + schema.field(i).name() + " holds "
+                        + columns[i].capacity() + " rows, fewer than " + rowCount);
+            }
+        }
+        VectorBatch batch = new VectorBatch(schema, columns.clone(), rowCount);
+        batch.setRowCount(rowCount);
+        return batch;
+    }
+
     private static ColumnVector vectorFor(Field field, int capacity) {
         return switch (field.type()) {
             case INT32 -> IntVector.ints(capacity);
