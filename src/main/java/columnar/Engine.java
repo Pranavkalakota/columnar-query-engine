@@ -10,6 +10,7 @@ import columnar.exec.row.RowLimit;
 import columnar.exec.row.RowOperator;
 import columnar.exec.row.RowProject;
 import columnar.exec.row.RowScan;
+import columnar.exec.row.RowSelect;
 import columnar.exec.row.RowSort;
 import columnar.exec.vec.VectorAggregate;
 import columnar.exec.vec.VectorFilter;
@@ -88,10 +89,12 @@ public final class Engine {
                 InMemoryTable table = cut(s.table(), config.batchSize());
                 RowOperator scan = config.engine() == EngineKind.ROW_BOXED
                         ? new BoxedRowScan(table) : new RowScan(table);
-                yield s.columns().isEmpty() ? scan : new RowProject(scan, s.columns(), refs(s.columns()));
+                yield s.columns().isEmpty() ? scan : new RowSelect(scan, s.columns(), s.columns());
             }
             case Plan.Filter f -> new RowFilter(row(f.input(), config), f.predicate());
-            case Plan.Project p -> new RowProject(row(p.input(), config), p.names(), p.expressions());
+            case Plan.Project p -> columnsOnly(p.expressions())
+                    ? new RowSelect(row(p.input(), config), p.names(), sources(p.expressions()))
+                    : new RowProject(row(p.input(), config), p.names(), p.expressions());
             case Plan.Aggregation a -> a.keys().isEmpty()
                     ? new RowAggregate(row(a.input(), config), a.aggregates())
                     : new RowGroupedAggregate(row(a.input(), config), a.keys(), a.aggregates());
@@ -106,6 +109,17 @@ public final class Engine {
     private InMemoryTable cut(InMemoryTable table, int size) {
         return cuts.computeIfAbsent(table, t -> new HashMap<>())
                 .computeIfAbsent(size, table::withBatchSize);
+    }
+
+    /** Picking columns needs no evaluation, so nothing gets boxed. */
+    private static boolean columnsOnly(List<Expr> expressions) {
+        return expressions.stream().allMatch(e -> e instanceof Expr.ColumnRef);
+    }
+
+    private static List<String> sources(List<Expr> expressions) {
+        List<String> out = new ArrayList<>(expressions.size());
+        expressions.forEach(e -> out.add(((Expr.ColumnRef) e).name()));
+        return out;
     }
 
     private static List<Expr> refs(List<String> columns) {

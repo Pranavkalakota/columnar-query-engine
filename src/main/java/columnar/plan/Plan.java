@@ -30,13 +30,26 @@ public sealed interface Plan {
         return checked(new Project(this, names, expressions));
     }
 
+    /** Keeps only the named columns, in the order given. */
+    default Plan select(String... columns) {
+        List<Expr> refs = new ArrayList<>(columns.length);
+        for (String column : columns) {
+            refs.add(Expr.col(column));
+        }
+        return project(Arrays.asList(columns), refs);
+    }
+
     /** Ungrouped when keys is empty, which always yields one row. */
     default Plan aggregate(List<String> keys, List<Aggregate> aggregates) {
         return checked(new Aggregation(this, keys, aggregates));
     }
 
     default Plan sort(SortKey... keys) {
-        return checked(new Sort(this, Arrays.asList(keys)));
+        return sort(Arrays.asList(keys));
+    }
+
+    default Plan sort(List<SortKey> keys) {
+        return checked(new Sort(this, keys));
     }
 
     default Plan limit(long count) {

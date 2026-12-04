@@ -1,6 +1,7 @@
 package columnar.plan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import columnar.exec.agg.Aggregate;
@@ -36,6 +37,18 @@ class PlanTest {
         Plan projected = Plan.scan(T).project(List.of("twice"),
                 List.of(Expr.col("v").binary(BinaryOp.MULTIPLY, Expr.lit(2.0))));
         assertEquals(DataType.DOUBLE, projected.schema().type(0));
+    }
+
+    @Test
+    @DisplayName("the plan join is called on probes; its argument is built")
+    void joinSides() {
+        Plan probe = Plan.scan(T);
+        Plan build = Plan.scan(U);
+        Plan.Join join = (Plan.Join) probe.join(build, List.of("k"), List.of("uk"));
+        assertSame(probe, join.probe());
+        assertSame(build, join.build());
+        Plan.Project picked = (Plan.Project) Plan.scan(T).select("v", "k");
+        assertEquals(List.of("v", "k"), picked.names());
     }
 
     @Test

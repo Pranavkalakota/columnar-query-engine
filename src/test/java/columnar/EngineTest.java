@@ -1,19 +1,35 @@
 package columnar;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import columnar.differential.DuckDbOracle;
 import columnar.differential.ResultComparator;
 import columnar.differential.ResultTable;
+import columnar.exec.agg.Aggregate;
+import columnar.exec.row.BoxedRowScan;
+import columnar.exec.row.RowProject;
+import columnar.exec.row.RowScan;
+import columnar.exec.row.RowSelect;
+import columnar.exec.vec.VectorAggregate;
+import columnar.exec.vec.VectorGroupedAggregate;
+import columnar.expr.BinaryOp;
+import columnar.expr.Expr;
 import columnar.plan.Plan;
 import columnar.storage.InMemoryTable;
 import columnar.storage.csv.DelimitedOptions;
 import columnar.tpch.TpchData;
 import columnar.tpch.TpchPlans;
 import columnar.tpch.TpchSchemas;
+import columnar.types.DataType;
+import columnar.types.Field;
 import columnar.types.Schema;
+import columnar.vector.DoubleVector;
+import columnar.vector.LongVector;
+import columnar.vector.StringVector;
+import columnar.vector.VectorBatch;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -94,6 +110,59 @@ class EngineTest {
             QueryResult result = new Engine().execute(plan, ExecConfig.of(kind));
             assertEquals(List.of("l_orderkey", "l_tax"), result.columnNames());
             assertEquals(3, result.rowCount());
+        }
+    }
+
+    private static final Schema SMALL = Schema.of(Field.of("id", DataType.INT64),
+            Field.of("s", DataType.VARCHAR), Field.of("v", DataType.DOUBLE));
+
+    /** Rows of id, one of two strings, and a double. */
+    private static InMemoryTable small(int rows) {
+        VectorBatch batch = VectorBatch.allocate(SMALL, Math.max(1, rows));
+        for (int r = 0; r < rows; r++) {
+            ((LongVector) batch.column(0)).set(r, r);
+            ((StringVector) batch.column(1)).append(r % 2 == 0 ? "even" : "odd");
+            ((DoubleVector) batch.column(2)).set(r, r * 1.5);
+        }
+        batch.setRowCount(rows);
+        return InMemoryTable.of(SMALL, List.of(batch));
+    }
+
+    @Test
+    @DisplayName("the row engines differ only in their scan, and a column pick does not box")
+    void rowOperators() {
+        InMemoryTable table = small(5);
+        Engine engine = new Engine();
+        assertInstanceOf(BoxedRowScan.class, engine.rowPlan(Plan.scan(table), ExecConfig.rowBoxed()));
+        assertInstanceOf(RowScan.class, engine.rowPlan(Plan.scan(table), ExecConfig.rowTuned()));
+        assertInstanceOf(RowSelect.class, engine.rowPlan(Plan.scan(table, "s", "id"), ExecConfig.rowTuned()));
+        assertInstanceOf(RowSelect.class, engine.rowPlan(Plan.scan(table).select("v"), ExecConfig.rowTuned()));
+        assertInstanceOf(RowProject.class, engine.rowPlan(Plan.scan(table).project(List.of("x"),
+                List.of(Expr.col("v").binary(BinaryOp.ADD, Expr.lit(1.0)))), ExecConfig.rowTuned()));
+    }
+
+    @Test
+    @DisplayName("ungrouped and grouped aggregates pick their own operators")
+    void aggregates() {
+        InMemoryTable table = small(10);
+        Engine engine = new Engine();
+        Plan ungrouped = Plan.scan(table).aggregate(List.of(), List.of(Aggregate.countStar("n")));
+        Plan grouped = Plan.scan(table).aggregate(List.of("s"), List.of(Aggregate.countStar("n")));
+        assertInstanceOf(VectorAggregate.class, engine.vectorPlan(ungrouped, ExecConfig.vector()));
+        assertInstanceOf(VectorGroupedAggregate.class, engine.vectorPlan(grouped, ExecConfig.vector()));
+        for (EngineKind kind : EngineKind.values()) {
+            assertEquals(List.of(List.of(10L)), engine.execute(ungrouped, ExecConfig.of(kind)).rows());
+            assertEquals(2, engine.execute(grouped, ExecConfig.of(kind)).rowCount());
+        }
+    }
+
+    @Test
+    @DisplayName("an empty table scans to no rows on every engine")
+    void emptyTable() {
+        InMemoryTable empty = InMemoryTable.of(SMALL, List.of());
+        Engine engine = new Engine();
+        for (EngineKind kind : EngineKind.values()) {
+            assertEquals(0, engine.execute(Plan.scan(empty), ExecConfig.of(kind).batchSize(7)).rowCount());
         }
     }
 
