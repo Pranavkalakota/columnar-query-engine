@@ -24,7 +24,7 @@ public final class InMemoryTable {
         this.schema = schema;
         this.batches = Collections.unmodifiableList(batches);
         this.rowCount = rowCount;
-        this.batchSize = batches.isEmpty() ? 0 : batches.get(0).capacity();
+        this.batchSize = uniformSize(batches);
     }
 
     /** Builds a table from existing batches. */
@@ -73,7 +73,23 @@ public final class InMemoryTable {
         return rowCount;
     }
 
-    /** The rows per batch this table was cut into. */
+    /** One size for every batch, the last may be short. */
+    private static int uniformSize(List<VectorBatch> batches) {
+        if (batches.isEmpty()) {
+            return 0;
+        }
+        int size = batches.get(0).capacity();
+        for (int i = 0; i < batches.size(); i++) {
+            VectorBatch batch = batches.get(i);
+            boolean last = i == batches.size() - 1;
+            if (batch.capacity() != size || (last ? batch.rowCount() > size : batch.rowCount() != size)) {
+                return 0;
+            }
+        }
+        return size;
+    }
+
+    /** Rows per batch, or 0 when batches are uneven. */
     public int batchSize() {
         return batchSize;
     }
