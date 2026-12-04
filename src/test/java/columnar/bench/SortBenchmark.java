@@ -1,15 +1,16 @@
 package columnar.bench;
 
-import columnar.exec.row.BoxedRowScan;
+import columnar.Engine;
+import columnar.EngineKind;
+import columnar.ExecConfig;
 import columnar.exec.row.Row;
 import columnar.exec.row.RowOperator;
-import columnar.exec.row.RowScan;
-import columnar.exec.row.RowSort;
 import columnar.exec.sort.SortKey;
-import columnar.exec.vec.VectorScan;
-import columnar.exec.vec.VectorSort;
+import columnar.exec.vec.VectorOperator;
+import columnar.plan.Plan;
 import columnar.storage.InMemoryTable;
 import columnar.storage.csv.DelimitedOptions;
+import columnar.tpch.TpchSchemas;
 import columnar.vector.LongVector;
 import columnar.vector.VectorBatch;
 import java.io.IOException;
@@ -32,9 +33,9 @@ public final class SortBenchmark {
         return hash * 1_000_003L + orderKey * 8 + lineNumber;
     }
 
-    public static Object runRow(RowOperator scan) {
+    public static Object runRow(RowOperator sort) {
         long hash = 17;
-        try (RowSort sort = new RowSort(scan, ORDER)) {
+        try (sort) {
             sort.open();
             Row row;
             while ((row = sort.next()) != null) {
@@ -44,9 +45,9 @@ public final class SortBenchmark {
         return hash;
     }
 
-    public static Object runVector(InMemoryTable table) {
+    public static Object runVector(VectorOperator sort) {
         long hash = 17;
-        try (VectorSort sort = new VectorSort(new VectorScan(table), ORDER, 1024)) {
+        try (sort) {
             sort.open();
             VectorBatch batch;
             while ((batch = sort.next()) != null) {
@@ -65,15 +66,19 @@ public final class SortBenchmark {
         int warmups = args.length > 1 ? Integer.parseInt(args[1]) : 5;
         int runs = args.length > 2 ? Integer.parseInt(args[2]) : 11;
 
-        InMemoryTable table = InMemoryTable.load(tbl, Q6Benchmark.LINEITEM, DelimitedOptions.tbl(), 1024);
+        InMemoryTable table = InMemoryTable.load(tbl, TpchSchemas.LINEITEM, DelimitedOptions.tbl(), 1024);
         System.out.println(Benchmark.environment());
         System.out.printf("%s: %,d rows, ORDER BY %s%n", tbl, table.rowCount(), ORDER);
 
-        Function<String, Benchmark.Result> measure = name -> Benchmark.measure(name, warmups, runs,
-                () -> runRow(name.equals("ROW_BOXED") ? new BoxedRowScan(table) : new RowScan(table)));
-        Benchmark.Result boxed = measure.apply("ROW_BOXED");
-        Benchmark.Result tuned = measure.apply("ROW_TUNED");
-        Benchmark.Result vector = Benchmark.measure("VECTOR", warmups, runs, () -> runVector(table));
+        Engine engine = new Engine();
+        Plan plan = Plan.scan(table).sort(ORDER);
+        Function<EngineKind, Benchmark.Result> measure = kind -> Benchmark.measure(kind.name(), warmups, runs,
+                () -> kind.isRow()
+                        ? runRow(engine.compileRow(plan, ExecConfig.of(kind)))
+                        : runVector(engine.compileVector(plan, ExecConfig.of(kind))));
+        Benchmark.Result boxed = measure.apply(EngineKind.ROW_BOXED);
+        Benchmark.Result tuned = measure.apply(EngineKind.ROW_TUNED);
+        Benchmark.Result vector = measure.apply(EngineKind.VECTOR);
 
         System.out.println(boxed);
         System.out.println(tuned);

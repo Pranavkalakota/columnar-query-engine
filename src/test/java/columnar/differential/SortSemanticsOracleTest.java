@@ -2,16 +2,11 @@ package columnar.differential;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import columnar.exec.row.Row;
-import columnar.exec.row.RowOperator;
-import columnar.exec.row.RowFilter;
-import columnar.exec.row.RowScan;
-import columnar.exec.row.RowSort;
+import columnar.Engine;
+import columnar.EngineKind;
+import columnar.ExecConfig;
 import columnar.exec.sort.SortKey;
-import columnar.exec.vec.VectorFilter;
-import columnar.exec.vec.VectorOperator;
-import columnar.exec.vec.VectorScan;
-import columnar.exec.vec.VectorSort;
+import columnar.plan.Plan;
 import columnar.expr.BinaryOp;
 import columnar.expr.Expr;
 import columnar.storage.InMemoryTable;
@@ -141,31 +136,12 @@ class SortSemanticsOracleTest {
         return all;
     }
 
-    private static List<Long> rowIds(List<SortKey> keys, Expr where) {
-        RowOperator source = where == null ? new RowScan(table) : new RowFilter(new RowScan(table), where);
+    private static List<Long> ids(EngineKind kind, List<SortKey> keys, Expr where) {
+        Plan source = where == null ? Plan.scan(table) : Plan.scan(table).filter(where);
         List<Long> ids = new ArrayList<>();
-        try (RowSort sort = new RowSort(source, withTiebreak(keys))) {
-            sort.open();
-            Row row;
-            while ((row = sort.next()) != null) {
-                ids.add(row.getLong(0));
-            }
-        }
-        return ids;
-    }
-
-    private static List<Long> vectorIds(List<SortKey> keys, Expr where) {
-        VectorOperator source = where == null ? new VectorScan(table)
-                : new VectorFilter(new VectorScan(table), where);
-        List<Long> ids = new ArrayList<>();
-        try (VectorSort sort = new VectorSort(source, withTiebreak(keys), 50)) {
-            sort.open();
-            VectorBatch batch;
-            while ((batch = sort.next()) != null) {
-                for (int r = 0; r < batch.rowCount(); r++) {
-                    ids.add(((LongVector) batch.column(0)).get(r));
-                }
-            }
+        for (List<Object> row : new Engine().execute(source.sort(withTiebreak(keys)).select("id"),
+                ExecConfig.of(kind).batchSize(50)).rows()) {
+            ids.add((Long) row.get(0));
         }
         return ids;
     }
@@ -173,8 +149,9 @@ class SortSemanticsOracleTest {
     private static void check(List<SortKey> keys) {
         List<Long> expected = duckIds(keys, null);
         assertEquals(ROWS, expected.size());
-        assertEquals(expected, rowIds(keys, null), "row engine, ORDER BY " + keys);
-        assertEquals(expected, vectorIds(keys, null), "vector engine, ORDER BY " + keys);
+        for (EngineKind kind : EngineKind.values()) {
+            assertEquals(expected, ids(kind, keys, null), kind + ", ORDER BY " + keys);
+        }
     }
 
     @Test
@@ -200,7 +177,8 @@ class SortSemanticsOracleTest {
         List<SortKey> keys = List.of(SortKey.desc("d"));
         Expr where = Expr.col("i").binary(BinaryOp.GREATER_OR_EQUAL, Expr.lit(0L));
         List<Long> expected = duckIds(keys, "i >= 0");
-        assertEquals(expected, rowIds(keys, where), "row engine");
-        assertEquals(expected, vectorIds(keys, where), "vector engine");
+        for (EngineKind kind : EngineKind.values()) {
+            assertEquals(expected, ids(kind, keys, where), kind.name());
+        }
     }
 }
