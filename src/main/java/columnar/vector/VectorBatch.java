@@ -28,6 +28,16 @@ public final class VectorBatch {
         return new VectorBatch(schema, columns, capacity);
     }
 
+    /** A batch over vectors that already exist, sharing them. */
+    public static VectorBatch wrap(Schema schema, ColumnVector[] columns, int rowCount) {
+        if (columns.length != schema.size()) {
+            throw new IllegalArgumentException(columns.length + " vectors for " + schema.size() + " columns");
+        }
+        VectorBatch batch = new VectorBatch(schema, columns.clone(), rowCount);
+        batch.setRowCount(rowCount);
+        return batch;
+    }
+
     private static ColumnVector vectorFor(Field field, int capacity) {
         return switch (field.type()) {
             case INT32 -> IntVector.ints(capacity);

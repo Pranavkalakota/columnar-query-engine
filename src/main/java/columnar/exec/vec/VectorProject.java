@@ -1,0 +1,107 @@
+package columnar.exec.vec;
+
+import columnar.expr.Expr;
+import columnar.expr.vec.DoubleCompiler;
+import columnar.expr.vec.DoubleKernel;
+import columnar.types.Field;
+import columnar.types.Schema;
+import columnar.vector.ColumnVector;
+import columnar.vector.DoubleVector;
+import columnar.vector.VectorBatch;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Picks and computes columns, keeping the input's selection. */
+public final class VectorProject implements VectorOperator {
+
+    private final VectorOperator child;
+    private final List<Expr> expressions;
+    private final Schema schema;
+    private final int[] passThrough;
+    private final DoubleKernel[] kernels;
+    private double[] values = new double[0];
+    private boolean[] valid = new boolean[0];
+
+    /** A column passes through untouched; doubles are computed. */
+    public VectorProject(VectorOperator child, List<String> names, List<Expr> expressions) {
+        if (names.size() != expressions.size()) {
+            throw new IllegalArgumentException(names.size() + " names for " + expressions.size() + " expressions");
+        }
+        this.child = child;
+        this.expressions = List.copyOf(expressions);
+        Schema input = child.schema();
+        this.passThrough = new int[expressions.size()];
+        this.kernels = new DoubleKernel[expressions.size()];
+        List<Field> fields = new ArrayList<>();
+        for (int i = 0; i < expressions.size(); i++) {
+            Expr expr = expressions.get(i);
+            if (expr instanceof Expr.ColumnRef ref) {
+                passThrough[i] = input.requireIndexOf(ref.name());
+            } else {
+                passThrough[i] = -1;
+                kernels[i] = DoubleCompiler.compile(expr, input);
+            }
+            fields.add(Field.of(names.get(i), expr.type(input)));
+        }
+        this.schema = Schema.of(fields);
+    }
+
+    @Override
+    public Schema schema() {
+        return schema;
+    }
+
+    @Override
+    public void open() {
+        child.open();
+    }
+
+    @Override
+    public VectorBatch next() {
+        VectorBatch batch = child.next();
+        if (batch == null) {
+            return null;
+        }
+        int rows = batch.rowCount();
+        int n = batch.selectedCount();
+        int[] sel = batch.selection();
+        ColumnVector[] columns = new ColumnVector[passThrough.length];
+        for (int i = 0; i < columns.length; i++) {
+            columns[i] = passThrough[i] >= 0 ? batch.column(passThrough[i]) : compute(kernels[i], batch, rows, sel, n);
+        }
+        VectorBatch out = VectorBatch.wrap(schema, columns, rows);
+        if (sel != null) {
+            out.select(sel, n);
+        }
+        return out;
+    }
+
+    /** Writes values back to their rows, keeping the selection. */
+    private DoubleVector compute(DoubleKernel kernel, VectorBatch batch, int rows, int[] sel, int n) {
+        if (values.length < n) {
+            values = new double[n];
+            valid = new boolean[n];
+        }
+        boolean all = kernel.evaluate(batch, sel, n, values, valid);
+        DoubleVector out = new DoubleVector(rows);
+        double[] target = out.values();
+        for (int i = 0; i < n; i++) {
+            int row = sel == null ? i : sel[i];
+            target[row] = values[i];
+            if (!all && !valid[i]) {
+                out.setNull(row);
+            }
+        }
+        return out;
+    }
+
+    @Override
+    public void close() {
+        child.close();
+    }
+
+    @Override
+    public String toString() {
+        return "VectorProject" + expressions;
+    }
+}
