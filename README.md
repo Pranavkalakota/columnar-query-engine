@@ -46,10 +46,10 @@ Work in progress. What is in the repository so far:
 - A row-at-a-time `GROUP BY`, so the vectorized one has a baseline
 - `ORDER BY` on both engines, with DuckDB's NULL and string ordering
 - Inner hash joins and `LIMIT` on both engines, enough to run TPC-H Q3
+- A logical plan API and an `Engine` that runs one plan on any engine
 
-Not built yet: outer and semi joins, the columnar file format, the SQL
-frontend, the optimizer, the Parquet reader, spilling to disk, and parallel
-execution.
+Not built yet: the columnar file format, the SQL frontend, the optimizer, the
+Parquet reader, parallel execution, and outer and semi joins.
 
 **Measured, at scale factor 0.1** (600,572 lineitem rows, in memory, single
 thread). TPC-H Q6, Q1 and Q3 run on all three engines, which agree on every
@@ -91,11 +91,17 @@ Speedups are reported against both row engines, not just the boxed one.
 ## Correctness approach
 
 DuckDB runs every test query as an oracle, in process over JDBC. A feature
-without a differential test is not done. Beyond that, each query result must
-be identical across an equivalence matrix: engine, batch size (1, 2, 3, 7, 64,
-1000, 1024, 1025, 65536), thread count, optimizer rules on/off, zone maps
-on/off, and source format. Most real bugs show up as one failing cell in that
-matrix rather than in a hand-written unit test.
+without a differential test is not done.
+
+The target is an equivalence matrix: every query identical across engine,
+batch size (1, 2, 3, 7, 64, 1000, 1024, 1025, 65536), thread count, optimizer
+rules on and off, zone maps on and off, and source format. Most real bugs show
+up as one failing cell in such a matrix rather than in a hand-written test.
+
+Today only part of it runs. Q1, Q3 and Q6 are each written once as a plan and
+checked against DuckDB on all three engines at batch sizes 1, 7 and 1025. The
+other batch sizes come next; threads, optimizer rules, zone maps and source
+formats have no axis yet, because those parts are not built.
 
 ## Build
 
@@ -137,10 +143,10 @@ land within a stated factor and explain the gap.
 ## Intended layout
 
 Where the pieces are meant to go. Today `types/`, `vector/`, `storage/csv/`,
-`expr/` (with `expr/vec/` kernels) and `exec/` (`row/`, `vec/` and `agg/`)
-exist, along with the differential tests and benchmarks under `src/test`;
-`plan/`, `sql/`, `cli/`, `storage/colfile/` and `storage/parquet/` are the
-target.
+`expr/` (with `expr/vec/` kernels), `exec/` (`row/`, `vec/`, `agg/` and
+`sort/`) and the logical plan in `plan/` exist, along with the differential
+tests and benchmarks under `src/test`; `sql/`, `cli/`, `catalog/`, the plan
+optimizer, `storage/colfile/` and `storage/parquet/` are the target.
 
 ```
 src/main/java/columnar/

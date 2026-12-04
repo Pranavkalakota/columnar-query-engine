@@ -456,6 +456,50 @@ date and then sorted on it, and the sort's `getInt` hit a `LocalDate`. Three
 operators had each written their own typed read and one got it wrong, so they
 now share a single `RowValues.read`, with a test that sorts on a grouped date.
 
+## One logical plan, three physical engines
+
+A query is written once, as a `Plan`: scan, filter, project, aggregation,
+sort, limit and join nodes that say what to compute and nothing about how.
+The `Engine` turns a plan plus an `ExecConfig` into row or vector operators.
+Before this existed every test wired its own operators, once per engine, and
+nothing guaranteed the three wirings described the same query. Now they
+cannot differ: the only thing that changes between engines is the planner's
+choice of operator, which is the one variable the benchmark is about.
+
+`Plan` is a sealed interface, so the planner's `switch` over node types is
+checked by the compiler. Adding a node without teaching both engines to run
+it does not compile. Each node also computes its output schema, so an unknown
+column or a non-boolean filter fails while the plan is built, not halfway
+through running it.
+
+## Batch size belongs to the config, not the table
+
+A table used to be cut into batches once, at load time, and every test that
+wanted another batch size reloaded the file. Now `ExecConfig` names the batch
+size, and the engine recuts the table to match, once per size, and caches the
+result. The recut is a real copy into dense batches, so a batch size of 7 is
+genuinely seven-row batches all the way through, not a window onto a 1024-row
+batch. Operators that produce new batches (aggregation, sort, join) emit at
+the configured size too.
+
+The copy happens once per table and size, outside any timed loop that reuses
+the engine, so benchmarks at the table's own batch size pay nothing.
+
+## A projected column keeps its row position
+
+`VectorProject` passes a column through by handing on the same vector, with no
+copy. A computed column is written back to each row's original position rather
+than packed to the front, so the output batch can keep the input's selection
+vector unchanged. Packing would have meant copying every passed-through column
+to match, which is the cost selection vectors exist to avoid.
+
+Only double expressions can be computed for now, as everywhere else in the
+vector engine; anything else is refused when the operator is built.
+
+A scan that names columns is planned as a scan followed by a projection. The
+in-memory table holds every column anyway, so this saves nothing yet; it is
+the hook where a columnar file format will read only the named columns.
+
 ## Known divergences from the oracle
 
 - `SUM` over an integer column returns `INT64` here and `HUGEINT` in DuckDB.
