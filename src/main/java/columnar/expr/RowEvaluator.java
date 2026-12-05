@@ -2,6 +2,7 @@ package columnar.expr;
 
 import columnar.exec.row.Row;
 import columnar.types.DataType;
+import columnar.types.Ordering;
 import columnar.types.Schema;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -36,6 +37,7 @@ public final class RowEvaluator {
                 resolve(b.left(), schema);
                 resolve(b.right(), schema);
             }
+            case Expr.Unary u -> resolve(u.input(), schema);
             case Expr.Literal ignored -> { }
         }
     }
@@ -50,6 +52,24 @@ public final class RowEvaluator {
             case Expr.Literal l -> l.value();
             case Expr.ColumnRef c -> read(columns.get(c), row);
             case Expr.Binary b -> evalBinary(b, row);
+            case Expr.Unary u -> evalUnary(u, row);
+        };
+    }
+
+    /** NOT NULL is NULL; negation never wraps past the range. */
+    private Object evalUnary(Expr.Unary u, Row row) {
+        Object value = eval(u.input(), row);
+        return switch (u.op()) {
+            case IS_NULL -> value == null;
+            case IS_NOT_NULL -> value != null;
+            case NOT -> value == null ? null : !(Boolean) value;
+            case NEGATE -> switch (value) {
+                case null -> null;
+                case Double d -> -d;
+                case Integer i -> Math.negateExact(i);
+                case Long l -> Math.negateExact(l);
+                default -> throw new IllegalArgumentException("cannot negate " + value);
+            };
         };
     }
 
@@ -97,7 +117,7 @@ public final class RowEvaluator {
         int c;
         if (l instanceof Number ln && r instanceof Number rn) {
             c = (l instanceof Double || r instanceof Double)
-                    ? Double.compare(ln.doubleValue(), rn.doubleValue())
+                    ? Ordering.compareDoubles(ln.doubleValue(), rn.doubleValue())
                     : Long.compare(ln.longValue(), rn.longValue());
         } else if (l instanceof String ls && r instanceof String rs) {
             c = ls.compareTo(rs);

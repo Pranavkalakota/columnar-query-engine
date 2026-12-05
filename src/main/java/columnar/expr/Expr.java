@@ -40,6 +40,22 @@ public sealed interface Expr {
         return new Literal(null, type);
     }
 
+    static Unary not(Expr input) {
+        return new Unary(UnaryOp.NOT, input);
+    }
+
+    default Unary negate() {
+        return new Unary(UnaryOp.NEGATE, this);
+    }
+
+    default Unary isNull() {
+        return new Unary(UnaryOp.IS_NULL, this);
+    }
+
+    default Unary isNotNull() {
+        return new Unary(UnaryOp.IS_NOT_NULL, this);
+    }
+
     default Binary binary(BinaryOp op, Expr right) {
         return new Binary(op, this, right);
     }
@@ -79,6 +95,45 @@ public sealed interface Expr {
         @Override
         public String toString() {
             return value == null ? "NULL" : String.valueOf(value);
+        }
+    }
+
+    /** One operand and an operator. */
+    record Unary(UnaryOp op, Expr input) implements Expr {
+        public Unary {
+            if (op == null || input == null) {
+                throw new IllegalArgumentException("a unary expression needs an operator and an operand");
+            }
+        }
+
+        @Override
+        public DataType type(Schema schema) {
+            DataType in = input.type(schema);
+            return switch (op) {
+                case NOT -> {
+                    if (in != DataType.BOOLEAN) {
+                        throw new IllegalArgumentException("NOT needs a boolean, got " + in);
+                    }
+                    yield DataType.BOOLEAN;
+                }
+                case NEGATE -> {
+                    if (!in.isNumeric()) {
+                        throw new IllegalArgumentException("cannot negate " + in);
+                    }
+                    yield in;
+                }
+                case IS_NULL, IS_NOT_NULL -> DataType.BOOLEAN;
+            };
+        }
+
+        @Override
+        public String toString() {
+            return switch (op) {
+                case NOT -> "(NOT " + input + ")";
+                case NEGATE -> "(-" + input + ")";
+                case IS_NULL -> "(" + input + " IS NULL)";
+                case IS_NOT_NULL -> "(" + input + " IS NOT NULL)";
+            };
         }
     }
 

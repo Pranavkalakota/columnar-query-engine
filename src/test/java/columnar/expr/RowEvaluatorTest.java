@@ -2,9 +2,11 @@ package columnar.expr;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import columnar.differential.DuckDbOracle;
 import columnar.exec.row.BatchRow;
+import columnar.exec.row.ObjectRow;
 import columnar.types.DataType;
 import columnar.types.Field;
 import columnar.types.Schema;
@@ -86,5 +88,52 @@ class RowEvaluatorTest {
         assertEquals(true, or.get(6), "NULL OR TRUE is TRUE, not NULL");
         assertNull(or.get(7), "NULL OR FALSE is NULL");
         assertNull(and.get(8), "NULL AND NULL is NULL");
+    }
+
+    @Test
+    @DisplayName("NOT, IS NULL and IS NOT NULL match DuckDB on TRUE, FALSE and NULL")
+    void unaryTruthTables() {
+        Schema one = Schema.of(Field.of("a", DataType.BOOLEAN));
+        try (DuckDbOracle oracle = DuckDbOracle.inMemory()) {
+            for (UnaryOp op : List.of(UnaryOp.NOT, UnaryOp.IS_NULL, UnaryOp.IS_NOT_NULL)) {
+                for (Boolean value : VALUES) {
+                    String text = switch (op) {
+                        case NOT -> "NOT " + sql(value);
+                        case IS_NULL -> sql(value) + " IS NULL";
+                        default -> sql(value) + " IS NOT NULL";
+                    };
+                    ObjectRow row = new ObjectRow(one);
+                    row.set(0, value);
+                    Object actual = new RowEvaluator(new Expr.Unary(op, Expr.col("a")), one).evaluate(row);
+                    assertEquals(oracle.query("SELECT " + text).rows().get(0).get(0), actual, text);
+                }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("negation keeps the type, and overflow fails as it does in DuckDB")
+    void negation() {
+        Schema numbers = Schema.of(Field.of("i", DataType.INT32), Field.of("l", DataType.INT64),
+                Field.of("d", DataType.DOUBLE));
+        ObjectRow row = new ObjectRow(numbers);
+        row.set(0, 5);
+        row.set(1, 7L);
+        row.set(2, 2.5);
+        assertEquals(-5, new RowEvaluator(Expr.col("i").negate(), numbers).evaluate(row));
+        assertEquals(-7L, new RowEvaluator(Expr.col("l").negate(), numbers).evaluate(row));
+        assertEquals(-2.5, new RowEvaluator(Expr.col("d").negate(), numbers).evaluate(row));
+        row.set(0, Integer.MIN_VALUE);
+        row.set(1, Long.MIN_VALUE);
+        assertThrows(ArithmeticException.class, () -> new RowEvaluator(Expr.col("i").negate(), numbers).evaluate(row));
+        assertThrows(ArithmeticException.class, () -> new RowEvaluator(Expr.col("l").negate(), numbers).evaluate(row));
+        try (DuckDbOracle oracle = DuckDbOracle.inMemory()) {
+            assertThrows(DuckDbOracle.OracleException.class,
+                    () -> oracle.query("SELECT -x FROM (SELECT CAST(-2147483648 AS INTEGER) AS x)"));
+            assertThrows(DuckDbOracle.OracleException.class,
+                    () -> oracle.query("SELECT -x FROM (SELECT CAST(-9223372036854775808 AS BIGINT) AS x)"));
+        }
+        row.set(0, null);
+        assertNull(new RowEvaluator(Expr.col("i").negate(), numbers).evaluate(row), "-NULL is NULL");
     }
 }
