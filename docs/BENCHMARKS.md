@@ -81,6 +81,29 @@ bit, because the vectorized sum folds in the same order the row engine does.
 The benchmark refuses to print a result when they disagree, and `TpchQ6Test`
 checks the same query against DuckDB.
 
+## TPC-H Q6, scale factor 1
+
+6,001,215 lineitem rows, same machine and harness, run with the PRD's flags
+(`-Xms8g -Xmx8g -XX:+AlwaysPreTouch -XX:+UseParallelGC`) on 2026-12-05.
+The run with the lowest ratio of four:
+
+| Engine | median | min | max |
+|---|---:|---:|---:|
+| `ROW_BOXED` | 973.89 ms | 938.01 | 1247.18 |
+| `ROW_TUNED` | 274.90 ms | 271.80 | 279.28 |
+| `VECTOR` | 24.23 ms | 22.83 | 29.00 |
+
+**`VECTOR` is 11.3x faster than `ROW_TUNED` at SF1, and 40.2x faster than
+`ROW_BOXED`.** Four runs gave 11.34x, 11.94x, 12.43x and 12.60x. Two SF0.1
+runs with the same flags gave 12.22x and 13.76x, so the speedup holds at ten
+times the data, a little lower. All engines return 123,141,078.228 and
+`TpchScaleCheck` matches it against DuckDB.
+
+`ROW_TUNED` took 10.2x as long for 10x the rows, `VECTOR` about 11x. A likely
+reason: the first filter reads all of `l_shipdate`, 24 MB at SF1 against
+2.4 MB at SF0.1, so less of it stays in cache between runs. That is a guess
+from the numbers, not a profile.
+
 ## TPC-H Q1, scale factor 0.1
 
 Q1 exactly as the specification writes it: every column, including
@@ -225,7 +248,7 @@ per batch, and the three-table load from 2.8 s to 2.0 s with the same flags.
 Results did not change: every query above still matches DuckDB.
 
 The timings that program prints are single unwarmed runs and are not quoted
-anywhere. SF1 speedups come from the benchmark harness, not from this check.
+anywhere. The SF1 Q6 speedup above comes from the benchmark harness.
 
 ## What this does and does not show
 
@@ -246,6 +269,6 @@ Two more things help the vectorized engine on Q6, and are worth naming:
 - Selections narrow in place; a filter never copies a column.
 - `lineitem` has no nulls, so every kernel takes its no-null fast path.
 
-Not yet measured: any speedup at SF1 (correctness and memory above are), cold cache, multiple threads, a
+Not yet measured: any SF1 speedup other than Q6, cold cache, multiple threads, a
 comparison against DuckDB's own execution time, outer or semi joins, or a sort
 or join build side large enough to need spilling.

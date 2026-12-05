@@ -63,6 +63,8 @@ output and match DuckDB:
 | Q3, two joins | 120.04 ms | 29.91 ms | 11.49 ms | **2.6x** over tuned |
 | Sort, 600K rows | 452.74 ms | 384.29 ms | 232.49 ms | **1.6x** over tuned |
 
+At scale factor 1 (6,001,215 rows), Q6 holds at **11.3x** over tuned: 274.90 ms against 24.23 ms.
+
 The gap between them is the interesting part. Q6's filter keeps 1.9% of rows,
 so the kernel chain discards almost everything before the aggregate runs. Q1's
 keeps 98.5%, and every surviving row still needs a per-row hash probe that
