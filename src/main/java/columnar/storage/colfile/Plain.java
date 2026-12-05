@@ -32,8 +32,7 @@ final class Plain {
         };
         ByteBuffer out = ByteBuffer.allocate(bitmap + body).order(ByteOrder.LITTLE_ENDIAN);
         if (bitmap > 0) {
-            out.asLongBuffer().put(v.validity().words(), 0, words(rows));
-            out.position(bitmap);
+            out.put(bitmap(v, rows));
         }
         switch (v) {
             case IntVector x -> out.asIntBuffer().put(x.values(), 0, rows);
@@ -81,12 +80,7 @@ final class Plain {
         if (exact ? in.remaining() != bitmapBytes + fixed : in.remaining() < bitmapBytes + fixed) {
             throw new CorruptFileException(in.remaining() + " bytes cannot hold " + rows + " " + type + " rows");
         }
-        long[] bitmap = null;
-        if (nullCount > 0) {
-            bitmap = new long[words(rows)];
-            in.asLongBuffer().get(bitmap);
-            in.position(in.position() + bitmap.length * 8);
-        }
+        long[] bitmap = readBitmap(in, rows, nullCount);
         ColumnVector v = switch (type) {
             case INT32, DATE -> {
                 IntVector x = type == DataType.DATE ? IntVector.dates(rows) : IntVector.ints(rows);
@@ -110,14 +104,37 @@ final class Plain {
             }
             case VARCHAR -> strings(in, rows);
         };
-        if (bitmap != null) {
-            for (int i = 0; i < rows; i++) {
-                if ((bitmap[i >>> 6] & (1L << (i & 63))) == 0) {
-                    v.setNull(i);
-                }
+        applyBitmap(v, bitmap, rows);
+        return v;
+    }
+
+    /** The validity words a chunk with NULLs starts with. */
+    static byte[] bitmap(ColumnVector v, int rows) {
+        ByteBuffer out = ByteBuffer.allocate(words(rows) * 8).order(ByteOrder.LITTLE_ENDIAN);
+        out.asLongBuffer().put(v.validity().words(), 0, words(rows));
+        return out.array();
+    }
+
+    /** Reads the bitmap when there are NULLs, else returns null. */
+    static long[] readBitmap(ByteBuffer in, int rows, int nullCount) {
+        if (nullCount == 0) {
+            return null;
+        }
+        long[] bitmap = new long[words(rows)];
+        in.asLongBuffer().get(bitmap);
+        in.position(in.position() + bitmap.length * 8);
+        return bitmap;
+    }
+
+    static void applyBitmap(ColumnVector v, long[] bitmap, int rows) {
+        if (bitmap == null) {
+            return;
+        }
+        for (int i = 0; i < rows; i++) {
+            if ((bitmap[i >>> 6] & (1L << (i & 63))) == 0) {
+                v.setNull(i);
             }
         }
-        return v;
     }
 
     private static StringVector strings(ByteBuffer in, int rows) throws CorruptFileException {
@@ -137,5 +154,15 @@ final class Plain {
         StringVector x = new StringVector(rows, 1);
         x.adopt(pool, offsets, rows);
         return x;
+    }
+
+    /** The next length bytes as their own buffer. */
+    static ByteBuffer slice(ByteBuffer in, int length) throws CorruptFileException {
+        if (length < 0 || length > in.remaining()) {
+            throw new CorruptFileException("a " + length + "-byte section runs past its chunk");
+        }
+        ByteBuffer out = in.slice(in.position(), length).order(ByteOrder.LITTLE_ENDIAN);
+        in.position(in.position() + length);
+        return out;
     }
 }
