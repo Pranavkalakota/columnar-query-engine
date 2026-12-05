@@ -92,6 +92,62 @@ class ByteNumbersTest {
         assertEquals(Long.MIN_VALUE, Double.doubleToRawLongBits(asDouble("-0.0")));
         assertThrows(NumberFormatException.class, () -> asDouble(""));
         assertThrows(NumberFormatException.class, () -> asDouble("x"));
+        assertThrows(NumberFormatException.class, () -> asDouble("-"));
+        assertThrows(NumberFormatException.class, () -> asDouble("."));
+        assertThrows(NumberFormatException.class, () -> asDouble("1.5."));
+        assertEquals(Double.NaN, asDouble("NaN"));
+        assertEquals(0.1, asDouble("0.1000000000000000000000000001"));
+    }
+
+    @Test
+    @DisplayName("random decimals match Double.parseDouble bit for bit")
+    void doublesMatchJdkBitForBit() {
+        Random random = new Random(20261205L);
+        for (int trial = 0; trial < 1_000_000; trial++) {
+            StringBuilder text = new StringBuilder();
+            switch (random.nextInt(3)) {
+                case 0 -> text.append('-');
+                case 1 -> text.append('+');
+                default -> { }
+            }
+            int whole = random.nextInt(10);
+            int fraction = random.nextInt(4) == 0 ? -1 : random.nextInt(25);
+            for (int d = 0; d < whole; d++) {
+                text.append((char) ('0' + random.nextInt(10)));
+            }
+            if (fraction >= 0) {
+                text.append('.');
+                for (int d = 0; d < fraction; d++) {
+                    text.append((char) ('0' + random.nextInt(10)));
+                }
+            }
+            String value = text.toString();
+            if (!value.matches(".*[0-9].*")) {
+                continue;
+            }
+            assertEquals(Double.doubleToRawLongBits(Double.parseDouble(value)),
+                    Double.doubleToRawLongBits(asDouble(value)), value);
+        }
+    }
+
+    @Test
+    @DisplayName("TPC-H style decimals parse without allocating")
+    void decimalsDoNotAllocate() {
+        com.sun.management.ThreadMXBean threads =
+                (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
+        byte[] record = "|24710.35|0.07|-0.00|1234567.89|".getBytes(UTF_8);
+        double sum = 0;
+        for (int i = 0; i < 10_000; i++) {
+            sum += ByteNumbers.parseDouble(record, 1, 8);
+        }
+        long before = threads.getCurrentThreadAllocatedBytes();
+        for (int i = 0; i < 100_000; i++) {
+            sum += ByteNumbers.parseDouble(record, 1, 8) + ByteNumbers.parseDouble(record, 10, 4)
+                    + ByteNumbers.parseDouble(record, 15, 5) + ByteNumbers.parseDouble(record, 21, 10);
+        }
+        long allocated = threads.getCurrentThreadAllocatedBytes() - before;
+        assertTrue(sum > 0);
+        assertTrue(allocated < 10_000, allocated + " bytes for 400,000 parses");
     }
 
     @Test

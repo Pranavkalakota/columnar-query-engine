@@ -50,12 +50,54 @@ public final class ByteNumbers {
         return (int) value;
     }
 
-    /** Parses a double. */
+    /** Parses a double, without a String when the digits allow. */
     public static double parseDouble(byte[] bytes, int offset, int length) {
         if (length == 0) {
             throw new NumberFormatException("empty number");
         }
-        return Double.parseDouble(text(bytes, offset, length));
+        double fast = exactDecimal(bytes, offset, length);
+        return !Double.isNaN(fast) ? fast : Double.parseDouble(text(bytes, offset, length));
+    }
+
+    private static final double[] POWERS_OF_TEN = new double[23];
+
+    static {
+        POWERS_OF_TEN[0] = 1;
+        for (int i = 1; i < POWERS_OF_TEN.length; i++) {
+            POWERS_OF_TEN[i] = POWERS_OF_TEN[i - 1] * 10;
+        }
+    }
+
+    /** Clinger's fast path; NaN means fall back to the JDK. */
+    private static double exactDecimal(byte[] bytes, int offset, int length) {
+        int i = offset;
+        int end = offset + length;
+        boolean negative = bytes[i] == '-';
+        if (negative || bytes[i] == '+') {
+            i++;
+        }
+        long mantissa = 0;
+        int digits = 0;
+        int fraction = -1;
+        for (; i < end; i++) {
+            int b = bytes[i];
+            if (b == '.' && fraction < 0) {
+                fraction = 0;
+                continue;
+            }
+            if (b < '0' || b > '9' || ++digits > 15) {
+                return Double.NaN;
+            }
+            mantissa = mantissa * 10 + (b - '0');
+            if (fraction >= 0) {
+                fraction++;
+            }
+        }
+        if (digits == 0) {
+            return Double.NaN;
+        }
+        double value = fraction > 0 ? mantissa / POWERS_OF_TEN[fraction] : mantissa;
+        return negative ? -value : value;
     }
 
     /** Parses a boolean. */
