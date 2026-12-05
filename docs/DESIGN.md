@@ -605,6 +605,34 @@ summation; over values mixing magnitudes from 1e-3 to 1e12 and both signs, the
 plain sum is off by 8.5e-14. The result comparator's tolerance is 1e-9, so
 the plain sum sits five to six orders of magnitude inside it.
 
+## The colfile checksums every chunk, which the PRD's footer did not list
+
+The format is the PRD's: `CQF1` magic at both ends, row groups of 131,072 rows
+by default, one contiguous chunk per column per row group, and a footer with
+each chunk's offset, length, encoding, null count, NaN flag and min/max. One
+addition: a CRC32C per chunk and one over the footer. The gate says a flipped
+byte inside a chunk must be detected, and nothing structural notices a flipped
+value byte; without a checksum it would read back as a plausible wrong number.
+The test flips every byte of a small file, one at a time, and every flip is
+reported. CRC32C is in the JDK, so it costs no dependency.
+
+- **Little-endian everywhere**, chunk values and footer alike, so decoding is a
+  bulk `asIntBuffer().get(...)` into the vector's own array.
+- **Null slots hold zero.** The bitmap is written only when a chunk has NULLs,
+  and the value under a NULL is zeroed, so a file never carries whatever stale
+  bytes a recycled vector held.
+- **A string chunk is offsets then bytes**, and the reader hands both arrays
+  to the vector without copying. Offsets that go backwards or do not cover the
+  chunk are rejected rather than trusted.
+- **Zone maps skip NULLs and NaN.** NaN is tracked as a separate flag because
+  it is greater than everything in this engine's order and would make every
+  max useless. Strings compare by code point, as sorting does.
+- **The reader reads by position**, one chunk's byte range at a time, and
+  counts the bytes, so projection pushdown is measured rather than assumed:
+  reading 2 of 16 columns reads exactly those chunks.
+- Not yet: `codec` and an uncompressed length are left out of the footer until
+  LZ4 exists (a P2 item), rather than stored as fields that are always NONE.
+
 ## Known divergences from the oracle
 
 - `SUM` over an integer column returns `INT64` here and `HUGEINT` in DuckDB.
