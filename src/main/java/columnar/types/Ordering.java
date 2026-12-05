@@ -1,8 +1,8 @@
-package columnar.exec.sort;
+package columnar.types;
 
 import java.util.Arrays;
 
-/** Value comparisons that match DuckDB's ORDER BY. */
+/** How DuckDB orders values, for sorting and comparing alike. */
 public final class Ordering {
 
     private Ordering() {

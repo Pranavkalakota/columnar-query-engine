@@ -1,6 +1,6 @@
 package columnar.exec.vec;
 
-import columnar.exec.sort.Ordering;
+import columnar.types.Ordering;
 import columnar.types.DataType;
 import columnar.vector.BooleanVector;
 import columnar.vector.ColumnVector;

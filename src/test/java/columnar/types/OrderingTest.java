@@ -1,4 +1,4 @@
-package columnar.exec.sort;
+package columnar.types;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;

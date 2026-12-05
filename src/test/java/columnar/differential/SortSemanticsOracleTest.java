@@ -122,7 +122,8 @@ class SortSemanticsOracleTest {
 
     private static List<Long> duckIds(List<SortKey> keys, String where) {
         StringJoiner order = new StringJoiner(", ");
-        keys.forEach(k -> order.add(k.column() + (k.descending() ? " DESC" : "")));
+        keys.forEach(k -> order.add(k.column() + (k.descending() ? " DESC" : "")
+                + (k.nullsFirst() ? " NULLS FIRST" : " NULLS LAST")));
         String sql = "SELECT id FROM t" + (where == null ? "" : " WHERE " + where)
                 + " ORDER BY " + order + ", id";
         List<Long> ids = new ArrayList<>();
@@ -180,5 +181,17 @@ class SortSemanticsOracleTest {
         for (EngineKind kind : EngineKind.values()) {
             assertEquals(expected, ids(kind, keys, where), kind.name());
         }
+    }
+
+    @Test
+    @DisplayName("explicit NULLS FIRST and NULLS LAST match DuckDB both ways")
+    void explicitNullPlacement() {
+        for (String column : List.of("i", "d", "s", "dt", "b")) {
+            check(List.of(SortKey.asc(column).withNullsFirst()));
+            check(List.of(SortKey.desc(column).withNullsFirst()));
+            check(List.of(SortKey.asc(column).withNullsLast()));
+            check(List.of(SortKey.desc(column).withNullsLast()));
+        }
+        check(List.of(SortKey.desc("s").withNullsFirst(), SortKey.asc("i").withNullsFirst()));
     }
 }

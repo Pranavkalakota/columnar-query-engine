@@ -13,6 +13,7 @@ public final class VectorSort implements VectorOperator {
     private final List<SortKey> keys;
     private final int[] keyColumns;
     private final boolean[] descending;
+    private final boolean[] nullsFirst;
     private final int batchSize;
     private ColumnBuffer[] buffers;
     private int[] order = new int[0];
@@ -33,9 +34,11 @@ public final class VectorSort implements VectorOperator {
         Schema schema = child.schema();
         this.keyColumns = new int[this.keys.size()];
         this.descending = new boolean[this.keys.size()];
+        this.nullsFirst = new boolean[this.keys.size()];
         for (int k = 0; k < keyColumns.length; k++) {
             keyColumns[k] = schema.requireIndexOf(this.keys.get(k).column());
             descending[k] = this.keys.get(k).descending();
+            nullsFirst[k] = this.keys.get(k).nullsFirst();
         }
         this.buffers = freshBuffers();
     }
@@ -106,7 +109,7 @@ public final class VectorSort implements VectorOperator {
         IntSort.sort(order, rows, this::compareRows);
     }
 
-    /** NULLs last whichever way the key points. */
+    /** NULLs go where each key says, either direction. */
     private int compareRows(int i, int j) {
         for (int k = 0; k < keyColumns.length; k++) {
             ColumnBuffer buffer = buffers[keyColumns[k]];
@@ -116,7 +119,7 @@ public final class VectorSort implements VectorOperator {
                 if (iNull && jNull) {
                     continue;
                 }
-                return iNull ? 1 : -1;
+                return iNull == nullsFirst[k] ? -1 : 1;
             }
             int c = buffer.compare(i, j);
             if (c != 0) {

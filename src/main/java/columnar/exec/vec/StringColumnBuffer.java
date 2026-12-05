@@ -1,6 +1,6 @@
 package columnar.exec.vec;
 
-import columnar.exec.sort.Ordering;
+import columnar.types.Ordering;
 import columnar.vector.ColumnVector;
 import columnar.vector.StringVector;
 import java.util.Arrays;

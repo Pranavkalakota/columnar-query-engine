@@ -1,6 +1,6 @@
 package columnar.exec.row;
 
-import columnar.exec.sort.Ordering;
+import columnar.types.Ordering;
 import columnar.exec.sort.SortKey;
 import columnar.types.DataType;
 import columnar.types.Schema;
@@ -16,6 +16,7 @@ public final class RowSort implements RowOperator {
     private final DataType[] types;
     private final int[] keyColumns;
     private final boolean[] descending;
+    private final boolean[] nullsFirst;
     private final ObjectRow out;
     private final List<Object[]> rows = new ArrayList<>();
     private int cursor;
@@ -34,9 +35,11 @@ public final class RowSort implements RowOperator {
         }
         this.keyColumns = new int[this.keys.size()];
         this.descending = new boolean[this.keys.size()];
+        this.nullsFirst = new boolean[this.keys.size()];
         for (int k = 0; k < keyColumns.length; k++) {
             keyColumns[k] = schema.requireIndexOf(this.keys.get(k).column());
             descending[k] = this.keys.get(k).descending();
+            nullsFirst[k] = this.keys.get(k).nullsFirst();
         }
         this.out = new ObjectRow(schema);
     }
@@ -89,7 +92,7 @@ public final class RowSort implements RowOperator {
                 if (x == null && y == null) {
                     continue;
                 }
-                return x == null ? 1 : -1;
+                return (x == null) == nullsFirst[k] ? -1 : 1;
             }
             int c = compareValues(types[column], x, y);
             if (c != 0) {
