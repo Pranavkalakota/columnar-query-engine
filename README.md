@@ -48,9 +48,11 @@ Work in progress. What is in the repository so far:
 - `ORDER BY` on both engines, with DuckDB's NULL and string ordering
 - Inner hash joins and `LIMIT` on both engines, enough to run TPC-H Q3
 - A logical plan API and an `Engine` that runs one plan on any engine
+- A checksummed columnar file with PLAIN, dictionary and RLE encodings
 
-Not built yet: the columnar file format, the SQL frontend, the optimizer, the
-Parquet reader, parallel execution, and outer and semi joins.
+Not built yet: zone-map pruning and scanning a columnar file from a plan, the
+SQL frontend, the optimizer, the Parquet reader, parallel execution, and outer
+and semi joins.
 
 **Measured, at scale factor 0.1** (600,572 lineitem rows, in memory, single
 thread). TPC-H Q6, Q1 and Q3 run on all three engines, which agree on every
@@ -147,10 +149,11 @@ land within a stated factor and explain the gap.
 ## Intended layout
 
 Where the pieces are meant to go. Today `types/`, `vector/`, `storage/csv/`,
+`storage/colfile/`,
 `expr/` (with `expr/vec/` kernels), `exec/` (`row/`, `vec/`, `agg/` and
 `sort/`) and the logical plan in `plan/` exist, along with the differential
 tests and benchmarks under `src/test`; `sql/`, `cli/`, `catalog/`, the plan
-optimizer, `storage/colfile/` and `storage/parquet/` are the target.
+optimizer and `storage/parquet/` are the target.
 
 ```
 src/main/java/columnar/

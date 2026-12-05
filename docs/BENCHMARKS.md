@@ -250,6 +250,41 @@ Results did not change: every query above still matches DuckDB.
 The timings that program prints are single unwarmed runs and are not quoted
 anywhere. The SF1 Q6 speedup above comes from the benchmark harness.
 
+## Columnar file: compression per column, SF1
+
+`columnar.storage.colfile.ColFileStats` writes `lineitem` as a colfile with the
+default 131,072-row groups (46 at SF1) and compares each column's stored bytes
+with what PLAIN would take. Every one of the 96,019,440 values was then read
+back and compared with the loaded table: all identical. Measured 2026-12-05.
+
+| column | type | PLAIN MB | stored MB | ratio | encoding |
+|---|---|---:|---:|---:|---|
+| l_orderkey | INT64 | 45.8 | 17.2 | 2.7x | RLE |
+| l_partkey | INT64 | 45.8 | 45.8 | 1.0x | PLAIN |
+| l_suppkey | INT64 | 45.8 | 15.0 | 3.1x | DICTIONARY |
+| l_linenumber | INT64 | 45.8 | 5.7 | 8.0x | DICTIONARY |
+| l_quantity | DOUBLE | 45.8 | 5.7 | 8.0x | DICTIONARY |
+| l_extendedprice | DOUBLE | 45.8 | 45.8 | 1.0x | PLAIN |
+| l_discount | DOUBLE | 45.8 | 5.7 | 8.0x | DICTIONARY |
+| l_tax | DOUBLE | 45.8 | 5.7 | 8.0x | DICTIONARY |
+| l_returnflag | VARCHAR | 28.6 | 5.7 | 5.0x | DICTIONARY |
+| l_linestatus | VARCHAR | 28.6 | 5.7 | 5.0x | DICTIONARY |
+| l_shipdate | DATE | 22.9 | 11.9 | 1.9x | DICTIONARY |
+| l_commitdate | DATE | 22.9 | 11.9 | 1.9x | DICTIONARY |
+| l_receiptdate | DATE | 22.9 | 11.9 | 1.9x | DICTIONARY |
+| l_shipinstruct | VARCHAR | 91.6 | 5.7 | 16.0x | DICTIONARY |
+| l_shipmode | VARCHAR | 47.4 | 5.7 | 8.3x | DICTIONARY |
+| l_comment | VARCHAR | 174.5 | 174.5 | 1.0x | PLAIN |
+| **all columns** | | **805.7** | **379.7** | **2.1x** | |
+
+The file is 379 MB against 732 MB of `.tbl` text, written in 3.3 s.
+
+- Columns with at most 256 distinct values cost one byte a row, hence the flat 8.0x on 8-byte types.
+- Dates have more than 256 distinct values per row group, so codes take two bytes: 1.9x on 4-byte values.
+- `l_orderkey` is sorted with about four rows per order, which is where RLE wins.
+- `l_partkey` has more distinct values per row group than a dictionary allows at SF1, so it falls back to PLAIN.
+- `l_comment` and `l_extendedprice` are nearly unique and stay PLAIN; only a general-purpose codec (LZ4, P2) would shrink them.
+
 ## What this does and does not show
 
 It shows what **batch-at-a-time execution with compiled kernels** buys over a

@@ -633,6 +633,31 @@ reported. CRC32C is in the JDK, so it costs no dependency.
 - Not yet: `codec` and an uncompressed length are left out of the footer until
   LZ4 exists (a P2 item), rather than stored as fields that are always NONE.
 
+## Each chunk tries every encoding and keeps the smallest
+
+The writer encodes each chunk as PLAIN, DICTIONARY and RLE where they apply
+and keeps whichever is smallest, PLAIN on a tie. Trying them all costs write
+time, but the file is written once and read many times, and it makes the
+fallback automatic: a chunk too varied for a dictionary or too jumbled for
+runs simply loses to PLAIN. Both give up early instead of finishing a losing
+attempt: a dictionary past 65,536 entries or half the rows, RLE past half the
+rows in runs.
+
+- **Dictionary codes are one byte up to 256 entries, two bytes up to 65,536.**
+  Bit-packing to the exact width is a P2 item; byte widths keep decoding a
+  plain loop.
+- **Dictionaries apply to DOUBLE too**, keyed by raw bits so NaN and -0.0 come
+  back exactly. The PRD names strings and integers, but TPC-H's discount and
+  tax columns are doubles with about ten distinct values, which is a
+  dictionary's best case: 8x smaller.
+- **Both decode as a gather.** The dictionary, or the value of each run, is
+  itself a PLAIN-encoded vector; a dictionary chunk's codes, or an RLE chunk's
+  run numbers, index into it. One `gather` routine expands both, so there is
+  one place for a type-specific bug, not three.
+- BOOLEAN stays PLAIN: a bitmap is already one bit a row.
+- The test decodes every candidate, not only the one the writer picks, so a
+  broken encoding cannot hide behind never winning.
+
 ## Known divergences from the oracle
 
 - `SUM` over an integer column returns `INT64` here and `HUGEINT` in DuckDB.
