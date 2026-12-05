@@ -117,13 +117,26 @@ class DoubleCompareTest {
     }
 
     @Test
-    @DisplayName("NaN fails every comparison, so it never survives")
-    void nanNeverSurvives() {
+    @DisplayName("NaN is greater than every constant, as in DuckDB")
+    void nanIsGreatest() {
         Validity nulls = Validity.allValid(2);
         double[] v = {Double.NaN, 1.0};
         int[] out = new int[2];
-        assertArrayEquals(new int[] {1}, head(out, DoubleCompare.lt(v, 9.0, nulls, 2, out)));
-        assertArrayEquals(new int[] {1}, head(out, DoubleCompare.ge(v, 0.0, nulls, new int[] {0, 1}, 2, out)));
-        assertArrayEquals(new int[] {1}, head(out, DoubleCompare.le(v, 9.0, nulls, 2, out)), "dense le drops NaN");
+        assertArrayEquals(new int[] {1}, head(out, DoubleCompare.lt(v, 9.0, nulls, 2, out)), "NaN < 9 is false");
+        assertArrayEquals(new int[] {1}, head(out, DoubleCompare.le(v, 9.0, nulls, 2, out)), "NaN <= 9 is false");
+        assertArrayEquals(new int[] {0, 1}, head(out, DoubleCompare.ge(v, 0.0, nulls, new int[] {0, 1}, 2, out)),
+                "NaN >= 0 is true");
+        assertArrayEquals(new int[] {0}, head(out, DoubleCompare.ge(v, 9.0, nulls, 2, out)), "NaN >= 9 is true");
+    }
+
+    @Test
+    @DisplayName("negative zero equals zero, so it passes >= 0 and fails < 0")
+    void negativeZeroIsZero() {
+        Validity nulls = Validity.allValid(1);
+        double[] v = {-0.0};
+        int[] out = new int[1];
+        assertEquals(1, DoubleCompare.ge(v, 0.0, nulls, 1, out));
+        assertEquals(0, DoubleCompare.lt(v, 0.0, nulls, 1, out));
+        assertEquals(1, DoubleCompare.le(v, 0.0, nulls, 1, out));
     }
 }
