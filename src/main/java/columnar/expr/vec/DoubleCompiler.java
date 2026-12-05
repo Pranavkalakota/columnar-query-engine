@@ -2,6 +2,7 @@ package columnar.expr.vec;
 
 import columnar.expr.BinaryOp;
 import columnar.expr.Expr;
+import columnar.expr.UnaryOp;
 import columnar.types.DataType;
 import columnar.types.Schema;
 import columnar.vector.DoubleVector;
@@ -45,6 +46,12 @@ public final class DoubleCompiler {
             }
             return new Column(index);
         }
+        if (expr instanceof Expr.Unary unary && unary.op() == UnaryOp.NEGATE) {
+            if (unary.type(schema) != DataType.DOUBLE) {
+                throw new UnsupportedOperationException("not a double negation: " + unary);
+            }
+            return new Negate(node(unary.input(), schema));
+        }
         if (expr instanceof Expr.Binary binary && binary.op().isArithmetic()) {
             requireDouble(binary, schema);
             return new Arith(binary.op(), node(binary.left(), schema), node(binary.right(), schema));
@@ -56,6 +63,19 @@ public final class DoubleCompiler {
     private static void requireDouble(Expr.Binary binary, Schema schema) {
         if (binary.type(schema) != DataType.DOUBLE) {
             throw new UnsupportedOperationException("not a double subexpression: " + binary);
+        }
+    }
+
+    /** Negates in place; validity passes straight through. */
+    private record Negate(DoubleKernel input) implements DoubleKernel {
+
+        @Override
+        public boolean evaluate(VectorBatch batch, int[] sel, int n, double[] out, boolean[] valid) {
+            boolean all = input.evaluate(batch, sel, n, out, valid);
+            for (int i = 0; i < n; i++) {
+                out[i] = -out[i];
+            }
+            return all;
         }
     }
 

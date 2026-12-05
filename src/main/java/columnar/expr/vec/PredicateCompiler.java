@@ -2,6 +2,7 @@ package columnar.expr.vec;
 
 import columnar.expr.BinaryOp;
 import columnar.expr.Expr;
+import columnar.expr.UnaryOp;
 import columnar.types.DataType;
 import columnar.types.Schema;
 import columnar.vector.DoubleVector;
@@ -52,6 +53,14 @@ public final class PredicateCompiler {
     }
 
     private static BatchPredicate kernel(Expr expr, Schema schema) {
+        if (expr instanceof Expr.Unary unary) {
+            return switch (unary.op()) {
+                case IS_NULL -> nullCheck(unary.input(), true, schema);
+                case IS_NOT_NULL -> nullCheck(unary.input(), false, schema);
+                case NOT -> negated(unary.input(), schema);
+                default -> throw new UnsupportedOperationException("no kernel for " + expr);
+            };
+        }
         if (!(expr instanceof Expr.Binary binary) || !binary.op().isComparison()) {
             throw new UnsupportedOperationException("not a comparison: " + expr);
         }
@@ -72,11 +81,45 @@ public final class PredicateCompiler {
         }
         int index = schema.requireIndexOf(ref.name());
         return switch (schema.type(index)) {
-            case DOUBLE -> new DoubleKernel(index, op, ((Number) literal.value()).doubleValue());
+            case DOUBLE -> new DoubleKernel(index, op, notNaN(((Number) literal.value()).doubleValue(), expr));
             case INT32, DATE -> new IntKernel(index, op, narrow(literal.value(), expr));
             case VARCHAR -> StringCompare.equalTo(index, op, (String) literal.value());
             default -> throw new UnsupportedOperationException("no kernel for " + schema.type(index));
         };
+    }
+
+    /** NOT flips a comparison; exact because doubles order totally. */
+    private static BatchPredicate negated(Expr inner, Schema schema) {
+        if (inner instanceof Expr.Unary unary) {
+            return switch (unary.op()) {
+                case NOT -> kernel(unary.input(), schema);
+                case IS_NULL -> nullCheck(unary.input(), false, schema);
+                case IS_NOT_NULL -> nullCheck(unary.input(), true, schema);
+                default -> throw new UnsupportedOperationException("no kernel for NOT " + inner);
+            };
+        }
+        if (inner instanceof Expr.Binary binary && binary.op().isComparison()) {
+            return kernel(new Expr.Binary(opposite(binary.op()), binary.left(), binary.right()), schema);
+        }
+        throw new UnsupportedOperationException("no kernel for NOT " + inner);
+    }
+
+    private static BinaryOp opposite(BinaryOp op) {
+        return switch (op) {
+            case LESS -> BinaryOp.GREATER_OR_EQUAL;
+            case LESS_OR_EQUAL -> BinaryOp.GREATER;
+            case GREATER -> BinaryOp.LESS_OR_EQUAL;
+            case GREATER_OR_EQUAL -> BinaryOp.LESS;
+            case EQUAL -> BinaryOp.NOT_EQUAL;
+            default -> BinaryOp.EQUAL;
+        };
+    }
+
+    private static BatchPredicate nullCheck(Expr input, boolean wantNull, Schema schema) {
+        if (!(input instanceof Expr.ColumnRef ref)) {
+            throw new UnsupportedOperationException("IS NULL needs a column: " + input);
+        }
+        return new NullCheck(schema.requireIndexOf(ref.name()), wantNull);
     }
 
     /** The same test with the operands exchanged. */
@@ -88,6 +131,14 @@ public final class PredicateCompiler {
             case GREATER_OR_EQUAL -> BinaryOp.LESS_OR_EQUAL;
             default -> op;
         };
+    }
+
+    /** NaN compares unlike other constants, so it gets no kernel. */
+    private static double notNaN(double value, Expr expr) {
+        if (Double.isNaN(value)) {
+            throw new UnsupportedOperationException("a NaN constant has no kernel: " + expr);
+        }
+        return value;
     }
 
     /** Refuses a literal an int column cannot hold exactly. */
@@ -115,7 +166,7 @@ public final class PredicateCompiler {
     private record DoubleKernel(int index, BinaryOp op, double constant) implements BatchPredicate {
 
         DoubleKernel {
-            requireOp(op, BinaryOp.LESS, BinaryOp.LESS_OR_EQUAL, BinaryOp.GREATER_OR_EQUAL);
+            requireOp(op, BinaryOp.LESS, BinaryOp.LESS_OR_EQUAL, BinaryOp.GREATER, BinaryOp.GREATER_OR_EQUAL);
         }
 
         @Override
@@ -126,6 +177,7 @@ public final class PredicateCompiler {
             return switch (op) {
                 case LESS -> DoubleCompare.lt(values, constant, nulls, n, out);
                 case LESS_OR_EQUAL -> DoubleCompare.le(values, constant, nulls, n, out);
+                case GREATER -> DoubleCompare.gt(values, constant, nulls, n, out);
                 default -> DoubleCompare.ge(values, constant, nulls, n, out);
             };
         }
@@ -138,6 +190,7 @@ public final class PredicateCompiler {
             return switch (op) {
                 case LESS -> DoubleCompare.lt(values, constant, nulls, sel, n, out);
                 case LESS_OR_EQUAL -> DoubleCompare.le(values, constant, nulls, sel, n, out);
+                case GREATER -> DoubleCompare.gt(values, constant, nulls, sel, n, out);
                 default -> DoubleCompare.ge(values, constant, nulls, sel, n, out);
             };
         }
