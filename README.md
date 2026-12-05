@@ -41,8 +41,9 @@ Work in progress. What is in the repository so far:
 - An expression tree, and two row-at-a-time engines over it
 - Scan, filter and ungrouped aggregation on all three engines
 - A vectorized filter that compiles a conjunction into a chain of kernels
-- Hash `GROUP BY` on int, date, long and string keys, with COUNT, SUM and AVG
-- Arithmetic expressions compiled to kernels
+- Hash `GROUP BY` on int, date, long and string keys
+- COUNT, SUM, AVG, MIN and MAX, grouped or not, on every engine
+- Arithmetic expressions compiled to kernels, plus NOT, negation and IS NULL
 - A row-at-a-time `GROUP BY`, so the vectorized one has a baseline
 - `ORDER BY` on both engines, with DuckDB's NULL and string ordering
 - Inner hash joins and `LIMIT` on both engines, enough to run TPC-H Q3

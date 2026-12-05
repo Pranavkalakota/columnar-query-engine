@@ -196,6 +196,30 @@ three different types that call cannot be inlined. The known fix is to
 encode the sort keys into fixed-width normalized keys and compare those as
 plain integers or bytes, which is what DuckDB does. It has not been done here.
 
+## Scale check at SF1: correctness and memory, not speed
+
+`columnar.tpch.TpchScaleCheck` loads `customer`, `orders` and `lineitem`, runs
+Q1, Q3, every group behind Q3's limit, and Q6 on all three engines, and
+compares each result with DuckDB. Run with the PRD's settings
+(`-Xms8g -Xmx8g -XX:+AlwaysPreTouch -XX:+UseParallelGC`) on 2026-12-04:
+
+| | SF0.1 | SF1 |
+|---|---:|---:|
+| lineitem rows | 600,572 | 6,001,215 |
+| three tables loaded | 0.3 s | 2.7 s |
+| heap they occupy | 139 MB | 1,389 MB |
+| vector Q6, bytes allocated per row | 0.120 | 0.104 |
+| `ROW_TUNED` Q6, bytes allocated per row | 35.8 | 35.6 |
+
+Every query matched DuckDB on every engine at both scale factors. The vector
+path allocates a tenth of a byte per row, far below the sixteen bytes even
+the smallest Java object takes, so nothing is allocated per row; what remains
+is per batch. Allocation was counted with the JVM's per-thread allocation
+counter around a warm run, rather than read off a JFR profile.
+
+The timings that program prints are single unwarmed runs and are not quoted
+anywhere. SF1 speedups come from the benchmark harness, not from this check.
+
 ## What this does and does not show
 
 It shows what **batch-at-a-time execution with compiled kernels** buys over a
@@ -215,6 +239,6 @@ Two more things help the vectorized engine on Q6, and are worth naming:
 - Selections narrow in place; a filter never copies a column.
 - `lineitem` has no nulls, so every kernel takes its no-null fast path.
 
-Not yet measured: any scale factor above 0.1, cold cache, multiple threads, a
+Not yet measured: any speedup at SF1 (correctness and memory above are), cold cache, multiple threads, a
 comparison against DuckDB's own execution time, outer or semi joins, or a sort
 or join build side large enough to need spilling.

@@ -536,12 +536,75 @@ duplicate join keys. The tables are loaded in batches of 997, a size no
 configuration uses, so every cell runs on a freshly recut table rather than
 the shape it was loaded in.
 
+## Comparisons follow the same order as sorting
+
+DuckDB orders doubles with NaN above every other value and equal to itself,
+and with -0.0 equal to 0.0. That rule was written for `ORDER BY` and then not
+used for comparisons, and each engine got comparisons wrong in its own way.
+The vector kernels used Java's operators, under which NaN fails every
+comparison, so a vector filter dropped NaN rows DuckDB keeps. The row engine
+used `Double.compare`, which calls -0.0 smaller than 0.0. A kernel test had
+even pinned the Java behaviour as correct, without asking the oracle.
+
+Both now use one rule, `Ordering.compareDoubles`, which moved out of the sort
+package into `types` so every layer can reach it. The vector `>=` is written
+`!(v < c)` and `>` as `!(v <= c)`: for any constant that is not NaN those are
+exact under DuckDB's order and remain branch-free loops. A NaN constant has no
+vector kernel and is refused when the plan is compiled.
+`ComparisonSemanticsOracleTest` checks every operator against every awkward
+constant on all three engines, and was mutation-checked against both old bugs.
+
+## NOT compiles by flipping the comparison
+
+The vector filter has no boolean vectors, so `NOT (x < c)` compiles to
+`x >= c`. That is only correct because comparisons are a total order now; with
+Java's NaN rules the flip would have kept rows `NOT` should drop. Double
+negation unwraps, `NOT (x IS NULL)` becomes `IS NOT NULL`, and `NOT` over `AND`
+or `OR` is refused rather than rewritten. `IS [NOT] NULL` reads the validity
+bitmap directly. Negating the smallest integer throws, as DuckDB does, instead
+of wrapping to itself.
+
+## Each aggregate is written once and used by both operators
+
+`COUNT(col)`, integer `SUM` and `AVG`, `MIN` and `MAX` live in one place, as
+grouped folders. The ungrouped aggregate runs them as a single group. Double
+`SUM` and `AVG` keep their own path, a running total held in a register,
+because Q6's measured speed depends on it and a per-group array would put a
+store in that loop.
+
+Integer sums add with `Math.addExact`. DuckDB sums integers into a 128-bit
+type, so it is right where a `long` overflows; this engine cannot represent
+that answer, and returning a wrapped negative number would be worse than
+failing, so it fails. `MIN` and `MAX` use the same order as sorting, which
+matters for NaN and for strings outside the basic multilingual plane. The
+vector engine has no string `MIN` or `MAX` yet and refuses it.
+
+## The hash table is tested by forcing every key to collide
+
+`GroupKeys` takes its hash mixer as a constructor argument, used only by
+tests. With the mixer forced to a constant, every key lands in one probe
+chain, which proves groups are separated by comparing keys, never by trusting
+hashes. Planting exactly that mistake fails all four of the table's tests,
+including one with two real strings that share a hash.
+
+## How close "close" is
+
+Both engines sum doubles left to right. Over two million TPC-H-like prices
+that lands within 1.8e-15 of the exact sum, against 2.9e-17 for Kahan
+summation; over values mixing magnitudes from 1e-3 to 1e12 and both signs, the
+plain sum is off by 8.5e-14. The result comparator's tolerance is 1e-9, so
+the plain sum sits five to six orders of magnitude inside it.
+
 ## Known divergences from the oracle
 
 - `SUM` over an integer column returns `INT64` here and `HUGEINT` in DuckDB.
   The two agree for every sum that fits in a long; past that DuckDB is correct
   and this overflows. TPC-H sums are over `DOUBLE` columns, so the benchmark
   never reaches the gap.
+- An integer `SUM` past the 64-bit range fails here; DuckDB returns the right
+  128-bit answer.
+- The vector engine refuses string `MIN`/`MAX` and NaN constants in filters;
+  the row engines handle both.
 - Join keys must have the same type on both sides. DuckDB would cast an
   `INTEGER` key to `BIGINT` to join them; this refuses the plan instead.
 - There is no `DECIMAL` type. TPC-H's money columns are cast to `DOUBLE` at
