@@ -63,6 +63,16 @@ public final class StringVector extends ColumnVector {
         setNull(row);
     }
 
+    /** Takes over decoded arrays as rows 0..rows-1, without copying. */
+    public void adopt(byte[] pool, int[] bounds, int rows) {
+        if (rows > capacity() || bounds.length < rows + 1 || bounds[0] != 0 || bounds[rows] > pool.length) {
+            throw new IllegalArgumentException("offsets do not describe " + rows + " rows of this pool");
+        }
+        data = pool;
+        offsets = bounds;
+        written = rows;
+    }
+
     /** The byte length of a row. */
     public int byteLength(int index) {
         checkRow(index);
