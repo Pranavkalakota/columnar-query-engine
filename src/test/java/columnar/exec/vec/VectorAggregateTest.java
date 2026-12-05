@@ -157,10 +157,10 @@ class VectorAggregateTest {
         Random random = new Random(19L);
         InMemoryTable table = table(random, 8, 8, false);
         VectorScan scan = new VectorScan(table);
-        assertThrows(UnsupportedOperationException.class,
-                () -> new VectorAggregate(scan, List.of(Aggregate.min(Expr.col("price"), "m"))));
-        assertThrows(UnsupportedOperationException.class,
-                () -> new VectorAggregate(scan, List.of(Aggregate.sum(Expr.col("qty"), "q"))));
+        assertThrows(UnsupportedOperationException.class, () -> new VectorAggregate(scan,
+                List.of(Aggregate.count(Expr.col("price").binary(BinaryOp.MULTIPLY, Expr.lit(2.0)), "c"))));
+        assertThrows(UnsupportedOperationException.class, () -> new VectorAggregate(scan,
+                List.of(Aggregate.sum(Expr.col("qty").binary(BinaryOp.ADD, Expr.col("qty")), "q"))));
         assertThrows(UnsupportedOperationException.class, () -> new VectorAggregate(scan,
                 List.of(Aggregate.sum(Expr.col("price").binary(BinaryOp.MULTIPLY, Expr.col("qty")), "s"))));
         assertThrows(IllegalArgumentException.class, () -> new VectorAggregate(scan, List.of()));

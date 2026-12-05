@@ -1,6 +1,12 @@
 package columnar.exec.vec;
 
+import columnar.exec.agg.Aggregate;
+import columnar.exec.agg.AggregateFunction;
+import columnar.expr.Expr;
+import columnar.expr.vec.DoubleCompiler;
 import columnar.expr.vec.DoubleKernel;
+import columnar.types.DataType;
+import columnar.types.Schema;
 import columnar.vector.VectorBatch;
 import java.util.Arrays;
 
@@ -14,6 +20,42 @@ abstract class GroupFolder {
 
     /** The aggregate for a group, or null when nothing contributed. */
     abstract Object result(int group);
+
+    /** The folder for an aggregate, or a clear refusal. */
+    static GroupFolder forAggregate(Aggregate aggregate, Schema input) {
+        AggregateFunction function = aggregate.function();
+        if (function == AggregateFunction.COUNT_STAR) {
+            return counter();
+        }
+        Expr expr = aggregate.input();
+        DataType type = expr.type(input);
+        return switch (function) {
+            case COUNT -> ColumnFolders.count(column(expr, input));
+            case MIN, MAX -> {
+                if (type != DataType.INT32 && type != DataType.DATE && type != DataType.INT64 && type != DataType.DOUBLE) {
+                    throw new UnsupportedOperationException("no kernel for " + function + " over " + type);
+                }
+                yield ColumnFolders.extremes(column(expr, input), type, function == AggregateFunction.MAX);
+            }
+            default -> {
+                boolean mean = function == AggregateFunction.AVG;
+                if (type == DataType.DOUBLE) {
+                    yield sums(DoubleCompiler.compile(expr, input), mean);
+                }
+                if (type != DataType.INT32 && type != DataType.INT64) {
+                    throw new UnsupportedOperationException("no kernel for " + function + " over " + type);
+                }
+                yield ColumnFolders.integerSums(column(expr, input), type, mean);
+            }
+        };
+    }
+
+    private static int column(Expr expr, Schema input) {
+        if (!(expr instanceof Expr.ColumnRef ref)) {
+            throw new UnsupportedOperationException("needs a plain column: " + expr);
+        }
+        return input.requireIndexOf(ref.name());
+    }
 
     static GroupFolder counter() {
         return new Counter();

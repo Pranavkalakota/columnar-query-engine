@@ -233,7 +233,7 @@ class VectorGroupedAggregateTest {
         assertThrows(UnsupportedOperationException.class, () -> new VectorGroupedAggregate(
                 scan, List.of("price"), List.of(Aggregate.countStar("n")), 1024));
         assertThrows(UnsupportedOperationException.class, () -> new VectorGroupedAggregate(
-                scan, List.of("flag"), List.of(Aggregate.min(Expr.col("price"), "m")), 1024));
+                scan, List.of("flag"), List.of(Aggregate.min(Expr.col("flag"), "m")), 1024));
         assertThrows(IllegalArgumentException.class, () -> new VectorGroupedAggregate(
                 scan, List.of("flag"), List.of(), 1024));
         assertThrows(IllegalArgumentException.class, () -> new VectorGroupedAggregate(

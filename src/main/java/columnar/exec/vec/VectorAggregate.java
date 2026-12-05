@@ -9,6 +9,7 @@ import columnar.types.DataType;
 import columnar.types.Field;
 import columnar.types.Schema;
 import columnar.vector.DoubleVector;
+import columnar.vector.IntVector;
 import columnar.vector.LongVector;
 import columnar.vector.VectorBatch;
 import java.util.ArrayList;
@@ -72,14 +73,18 @@ public final class VectorAggregate implements VectorOperator {
             Object value = folders[i].result();
             if (value == null) {
                 out.column(i).setNull(0);
-            } else if (schema.type(i) == DataType.DOUBLE) {
-                ((DoubleVector) out.column(i)).set(0, (Double) value);
-            } else {
-                ((LongVector) out.column(i)).set(0, (Long) value);
+                continue;
+            }
+            switch (schema.type(i)) {
+                case DOUBLE -> ((DoubleVector) out.column(i)).set(0, (Double) value);
+                case INT64 -> ((LongVector) out.column(i)).set(0, (Long) value);
+                case INT32, DATE -> ((IntVector) out.column(i)).set(0, (Integer) value);
+                default -> throw new IllegalStateException("no writer for " + schema.type(i));
             }
         }
         return out;
     }
+
 
     private Folder[] build() {
         Folder[] built = new Folder[aggregates.size()];
@@ -89,21 +94,20 @@ public final class VectorAggregate implements VectorOperator {
         return built;
     }
 
-    /** Only the shapes with a kernel behind them compile. */
+    /** Double SUM and AVG stay in a register. */
     private Folder folder(Aggregate aggregate) {
         AggregateFunction function = aggregate.function();
         if (function == AggregateFunction.COUNT_STAR) {
             return new RowCount();
         }
-        if (function != AggregateFunction.SUM && function != AggregateFunction.AVG) {
-            throw new UnsupportedOperationException("no kernel for " + function);
-        }
         Schema input = child.schema();
-        if (aggregate.resultType(input) != DataType.DOUBLE) {
-            throw new UnsupportedOperationException("only double results have a kernel: " + aggregate);
+        boolean doubleSum = (function == AggregateFunction.SUM || function == AggregateFunction.AVG)
+                && aggregate.input().type(input) == DataType.DOUBLE;
+        if (doubleSum) {
+            return new ExpressionSum(DoubleCompiler.compile(aggregate.input(), input),
+                    function == AggregateFunction.AVG);
         }
-        return new ExpressionSum(DoubleCompiler.compile(aggregate.input(), input),
-                function == AggregateFunction.AVG);
+        return new SingleGroup(GroupFolder.forAggregate(aggregate, input));
     }
 
     @Override
@@ -163,6 +167,31 @@ public final class VectorAggregate implements VectorOperator {
         @Override
         public Object result() {
             return mean ? state.mean() : state.result();
+        }
+    }
+
+    /** A grouped folder run as one group. */
+    private static final class SingleGroup implements Folder {
+        private final GroupFolder inner;
+        private int[] zeros = new int[0];
+
+        SingleGroup(GroupFolder inner) {
+            this.inner = inner;
+            inner.ensure(1);
+        }
+
+        @Override
+        public void fold(VectorBatch batch) {
+            int rows = batch.selectedCount();
+            if (zeros.length < rows) {
+                zeros = new int[rows];
+            }
+            inner.fold(batch, zeros, rows);
+        }
+
+        @Override
+        public Object result() {
+            return inner.result(0);
         }
     }
 }

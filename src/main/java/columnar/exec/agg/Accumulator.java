@@ -1,6 +1,7 @@
 package columnar.exec.agg;
 
 import columnar.types.DataType;
+import columnar.types.Ordering;
 
 /** Folds one aggregate's running state. */
 public sealed interface Accumulator {
@@ -59,7 +60,7 @@ public sealed interface Accumulator {
         @Override
         public void accept(Object value) {
             if (value != null) {
-                sum += ((Number) value).longValue();
+                sum = Math.addExact(sum, ((Number) value).longValue());
                 any = true;
             }
         }
@@ -122,9 +123,23 @@ public sealed interface Accumulator {
                 return;
             }
             Comparable<Object> candidate = (Comparable<Object>) value;
-            if (best == null || (max ? candidate.compareTo(best) > 0 : candidate.compareTo(best) < 0)) {
+            int c = best == null ? 0 : compare(candidate, best);
+            if (best == null || (max ? c > 0 : c < 0)) {
                 best = candidate;
             }
+        }
+
+        /** NaN greatest, -0.0 equal to 0.0, strings by code point. */
+        private static int compare(Object a, Object b) {
+            if (a instanceof Double x && b instanceof Double y) {
+                return Ordering.compareDoubles(x, y);
+            }
+            if (a instanceof String x && b instanceof String y) {
+                return Ordering.compareStrings(x, y);
+            }
+            @SuppressWarnings("unchecked")
+            Comparable<Object> comparable = (Comparable<Object>) a;
+            return comparable.compareTo(b);
         }
 
         @Override

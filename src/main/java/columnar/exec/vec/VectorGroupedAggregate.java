@@ -1,12 +1,11 @@
 package columnar.exec.vec;
 
 import columnar.exec.agg.Aggregate;
-import columnar.exec.agg.AggregateFunction;
-import columnar.expr.vec.DoubleCompiler;
 import columnar.types.DataType;
 import columnar.types.Field;
 import columnar.types.Schema;
 import columnar.vector.DoubleVector;
+import columnar.vector.IntVector;
 import columnar.vector.LongVector;
 import columnar.vector.VectorBatch;
 import java.util.ArrayList;
@@ -88,12 +87,16 @@ public final class VectorGroupedAggregate implements VectorOperator {
     private void write(VectorBatch out, int column, int row, Object value) {
         if (value == null) {
             out.column(column).setNull(row);
-        } else if (schema.type(column) == DataType.DOUBLE) {
-            ((DoubleVector) out.column(column)).set(row, (Double) value);
-        } else {
-            ((LongVector) out.column(column)).set(row, (Long) value);
+            return;
+        }
+        switch (schema.type(column)) {
+            case DOUBLE -> ((DoubleVector) out.column(column)).set(row, (Double) value);
+            case INT64 -> ((LongVector) out.column(column)).set(row, (Long) value);
+            case INT32, DATE -> ((IntVector) out.column(column)).set(row, (Integer) value);
+            default -> throw new IllegalStateException("no writer for " + schema.type(column));
         }
     }
+
 
     private void drain() {
         VectorBatch batch;
@@ -118,21 +121,8 @@ public final class VectorGroupedAggregate implements VectorOperator {
         return built;
     }
 
-    /** Only the shapes with a kernel behind them compile. */
     private GroupFolder folder(Aggregate aggregate) {
-        if (aggregate.function() == AggregateFunction.COUNT_STAR) {
-            return GroupFolder.counter();
-        }
-        AggregateFunction function = aggregate.function();
-        if (function != AggregateFunction.SUM && function != AggregateFunction.AVG) {
-            throw new UnsupportedOperationException("no kernel for " + function);
-        }
-        Schema input = child.schema();
-        if (aggregate.resultType(input) != DataType.DOUBLE) {
-            throw new UnsupportedOperationException("only double results have a kernel: " + aggregate);
-        }
-        return GroupFolder.sums(DoubleCompiler.compile(aggregate.input(), input),
-                function == AggregateFunction.AVG);
+        return GroupFolder.forAggregate(aggregate, child.schema());
     }
 
     @Override
