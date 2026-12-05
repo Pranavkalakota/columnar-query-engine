@@ -175,4 +175,24 @@ class JoinSemanticsOracleTest {
         assertThrows(UnsupportedOperationException.class,
                 () -> new RowHashJoin(new RowScan(a), new RowScan(b), List.of("a_val"), List.of("b_val")));
     }
+
+    @Test
+    @DisplayName("a self-join on one table, filtered on both sides, matches DuckDB")
+    void selfJoin() {
+        Expr probeFilter = Expr.col("a_val").binary(BinaryOp.LESS, Expr.lit(0.5));
+        Expr buildFilter = Expr.col("a_int").binary(BinaryOp.GREATER_OR_EQUAL, Expr.lit(2L));
+        Plan build = Plan.scan(a).filter(buildFilter).project(List.of("y_id", "y_long"),
+                List.of(Expr.col("a_id"), Expr.col("a_long")));
+        Plan plan = Plan.scan(a).filter(probeFilter).join(build, List.of("a_long"), List.of("y_long"))
+                .select("a_id", "y_id");
+        ResultTable expected = oracle.query("SELECT x.a_id, y.a_id FROM a x JOIN a y ON x.a_long = y.a_long"
+                + " WHERE x.a_val < 0.5 AND y.a_int >= 2");
+        for (EngineKind kind : EngineKind.values()) {
+            for (int size : new int[] {1, 7, 64}) {
+                var diff = new ResultComparator().compare(expected, ResultTable.of(
+                        new Engine().execute(plan, ExecConfig.of(kind).batchSize(size))), false);
+                assertTrue(diff.isEmpty(), kind + " batch " + size + ": " + diff.orElse(""));
+            }
+        }
+    }
 }
