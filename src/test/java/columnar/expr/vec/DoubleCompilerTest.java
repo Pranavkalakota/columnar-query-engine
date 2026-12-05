@@ -90,11 +90,11 @@ class DoubleCompilerTest {
     }
 
     @Test
-    @DisplayName("every shape matches the row evaluator on 500 random batches")
+    @DisplayName("every shape matches the row evaluator on 10,000 random batches")
     void matchesRowEvaluator() {
         Random random = new Random(20261118L);
-        for (int trial = 0; trial < 500; trial++) {
-            VectorBatch batch = batch(random, 1 + random.nextInt(50), trial % 2 == 0);
+        for (int trial = 0; trial < 10_000; trial++) {
+            VectorBatch batch = batch(random, random.nextInt(51), trial % 2 == 0);
             int rows = batch.rowCount();
             int[] sel = new int[rows];
             int n = 0;

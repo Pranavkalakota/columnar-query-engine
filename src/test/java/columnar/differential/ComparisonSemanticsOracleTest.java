@@ -170,4 +170,32 @@ class ComparisonSemanticsOracleTest {
             }
         }
     }
+
+    @Test
+    @DisplayName("division by zero, signed zero and NaN match DuckDB on every engine")
+    void divisionByZero() {
+        divides("1.5 / x", Expr.lit(1.5).binary(BinaryOp.DIVIDE, Expr.col("x")));
+        divides("x / " + literal(0.0), Expr.col("x").binary(BinaryOp.DIVIDE, Expr.lit(0.0)));
+        divides("x / " + literal(-0.0), Expr.col("x").binary(BinaryOp.DIVIDE, Expr.lit(-0.0)));
+    }
+
+    /** Separate queries: DuckDB merges divisions by signed zeros. */
+    private static void divides(String sql, Expr expr) {
+        List<List<Object>> expected = oracle.query("SELECT id, " + sql + " FROM t ORDER BY id").rows();
+        Plan plan = Plan.scan(table).project(List.of("id", "q"), List.of(Expr.col("id"), expr));
+        for (EngineKind kind : EngineKind.values()) {
+            List<List<Object>> actual = new ArrayList<>(new Engine().execute(plan, ExecConfig.of(kind)).rows());
+            actual.sort((a, b) -> Long.compare((Long) a.get(0), (Long) b.get(0)));
+            assertEquals(expected.size(), actual.size(), kind.name());
+            for (int i = 0; i < actual.size(); i++) {
+                Object want = expected.get(i).get(1);
+                Object got = actual.get(i).get(1);
+                String where = kind + " " + sql + " row " + i + ": " + want + " vs " + got;
+                assertEquals(want == null, got == null, where);
+                if (want != null) {
+                    assertEquals(((Number) want).doubleValue(), ((Number) got).doubleValue(), where);
+                }
+            }
+        }
+    }
 }

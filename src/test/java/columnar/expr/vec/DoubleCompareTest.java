@@ -46,7 +46,7 @@ class DoubleCompareTest {
     void matchesScalarReference() {
         Random random = new Random(20261101L);
         for (int trial = 0; trial < 10_000; trial++) {
-            int size = 1 + random.nextInt(40);
+            int size = random.nextInt(41);
             double[] v = new double[size];
             boolean[] isNull = new boolean[size];
             for (int i = 0; i < size; i++) {

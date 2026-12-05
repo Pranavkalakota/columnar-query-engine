@@ -134,12 +134,22 @@ A field is handed back as a byte *range* into a shared buffer, valid only until
 the next record is read. A VARCHAR goes straight into a string vector's byte
 pool; integers and dates parse from the bytes directly.
 
-Two deliberate exceptions:
+Two deliberate choices:
 
-- **Doubles go through `Double.parseDouble` on a String**, which allocates.
-  Correct decimal-to-binary rounding is genuinely hard, and getting it slightly
-  wrong would put every aggregate a few bits away from the oracle. The loader
-  is not the query hot path: data is loaded once and queried many times.
+- **Doubles take Clinger's exact fast path, and fall back to
+  `Double.parseDouble` otherwise.** With at most 15 digits and at most 22 of
+  them after the point, the digits fit exactly in a `long` and `10^f` is exact
+  in a double, so one IEEE division is correctly rounded and gives the same bits
+  `Double.parseDouble` would. Every TPC-H decimal qualifies. Anything else
+  (exponents, NaN, longer digit strings) still goes through the JDK on a
+  String, because correct rounding in general is genuinely hard and a near-miss
+  would put every aggregate a few bits away from the oracle. Before this, a
+  JFR profile of the SF1 `lineitem` load showed about 60% of allocation was a
+  String, its `char[]` and a `FloatingDecimal` buffer for every double field:
+  629 bytes allocated per row, down to 212 after, all of it primitive arrays
+  allocated once per batch. The rejected alternative was multiplying by a
+  cached reciprocal, `m * (1 / 10^f)`, which rounds twice; the bit-for-bit
+  test catches that within a million random cases.
 - **Date arithmetic is hand-rolled** rather than going through `LocalDate`,
   which would allocate per value across tens of millions of fields. Hand-rolled
   calendar maths is a classic source of off-by-one bugs, so the test checks
@@ -605,6 +615,11 @@ the plain sum sits five to six orders of magnitude inside it.
   128-bit answer.
 - The vector engine refuses string `MIN`/`MAX` and NaN constants in filters;
   the row engines handle both.
+- Not a divergence, but a trap for tests: within one query DuckDB merges
+  expressions that differ only in a zero's sign, so `x / 0.0` and
+  `x / -0.0` side by side both come back with one sign. And `-0.0` in SQL is a
+  negated DECIMAL zero, which has no sign. The division test writes
+  `'-0.0'::DOUBLE` and runs each division as its own query.
 - Join keys must have the same type on both sides. DuckDB would cast an
   `INTEGER` key to `BIGINT` to join them; this refuses the plan instead.
 - There is no `DECIMAL` type. TPC-H's money columns are cast to `DOUBLE` at

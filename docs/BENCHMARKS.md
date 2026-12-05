@@ -206,7 +206,7 @@ compares each result with DuckDB. Run with the PRD's settings
 | | SF0.1 | SF1 |
 |---|---:|---:|
 | lineitem rows | 600,572 | 6,001,215 |
-| three tables loaded | 0.3 s | 2.7 s |
+| three tables loaded | 0.2 s | 2.0 s |
 | heap they occupy | 139 MB | 1,389 MB |
 | vector Q6, bytes allocated per row | 0.120 | 0.104 |
 | `ROW_TUNED` Q6, bytes allocated per row | 35.8 | 35.6 |
@@ -215,7 +215,14 @@ Every query matched DuckDB on every engine at both scale factors. The vector
 path allocates a tenth of a byte per row, far below the sixteen bytes even
 the smallest Java object takes, so nothing is allocated per row; what remains
 is per batch. Allocation was counted with the JVM's per-thread allocation
-counter around a warm run, rather than read off a JFR profile.
+counter around a warm run.
+
+The load itself was profiled with JFR on 2026-12-05. It showed a String, a
+`char[]` and a `FloatingDecimal` buffer for every double field: 629 bytes
+allocated per `lineitem` row. Parsing decimals straight from the bytes (see
+DESIGN.md) cut that to 212 bytes per row, all primitive arrays allocated once
+per batch, and the three-table load from 2.8 s to 2.0 s with the same flags.
+Results did not change: every query above still matches DuckDB.
 
 The timings that program prints are single unwarmed runs and are not quoted
 anywhere. SF1 speedups come from the benchmark harness, not from this check.

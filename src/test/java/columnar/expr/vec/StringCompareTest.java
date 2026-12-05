@@ -61,11 +61,11 @@ class StringCompareTest {
     }
 
     @Test
-    @DisplayName("equality agrees with the row interpreter on 2,000 batches")
+    @DisplayName("equality agrees with the row interpreter on 10,000 batches")
     void matchesRowEvaluator() {
         Random random = new Random(20261121L);
-        for (int trial = 0; trial < 2_000; trial++) {
-            VectorBatch batch = batch(random, 1 + random.nextInt(40));
+        for (int trial = 0; trial < 10_000; trial++) {
+            VectorBatch batch = batch(random, random.nextInt(41));
             String constant = POOL[random.nextInt(POOL.length)];
             Expr predicate = Expr.col("s").binary(BinaryOp.EQUAL, Expr.lit(constant));
             BatchPredicate kernel = PredicateCompiler.compile(predicate, SCHEMA).get(0);
