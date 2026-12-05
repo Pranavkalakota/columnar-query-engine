@@ -115,8 +115,8 @@ public final class ColFileReader implements AutoCloseable {
             }
             ByteBuffer in = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
             try {
-                vectors[i] = Plain.decode(in, projected.type(i), rows, chunk.stats().nullCount());
-            } catch (BufferUnderflowException e) {
+                vectors[i] = Chunks.decode(chunk.encoding(), in, projected.type(i), rows, chunk.stats().nullCount());
+            } catch (BufferUnderflowException | IndexOutOfBoundsException | IllegalArgumentException e) {
                 throw new CorruptFileException("row group " + group + ", column " + columns.get(i) + " is short");
             }
         }

@@ -19,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.zip.CRC32C;
 
 /** Writes a table as row groups of column chunks. */
@@ -110,10 +111,11 @@ public final class ColFileWriter {
         for (int c = 0; c < schema.size(); c++) {
             ColumnVector column = staging.column(c);
             ChunkStats stats = ChunkStats.of(column, filled);
-            byte[] bytes = Plain.encode(column, filled, stats.nullCount());
+            Map.Entry<Encoding, byte[]> encoded = Chunks.smallest(column, filled, stats.nullCount());
+            byte[] bytes = encoded.getValue();
             CRC32C crc = new CRC32C();
             crc.update(bytes);
-            chunks.add(new ChunkMeta(position, bytes.length, Encoding.PLAIN, stats, (int) crc.getValue()));
+            chunks.add(new ChunkMeta(position, bytes.length, encoded.getKey(), stats, (int) crc.getValue()));
             emit(bytes);
         }
         groups.add(new Footer.RowGroup(filled, chunks));
