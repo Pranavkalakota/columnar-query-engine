@@ -7,6 +7,7 @@ import columnar.vector.VectorBatch;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.IntUnaryOperator;
 
 /** Maps rows to group ordinals by their key columns. */
 public final class GroupKeys {
@@ -16,6 +17,7 @@ public final class GroupKeys {
     private final List<String> names;
     private final GroupKeyStore[] stores;
     private final int[] columns;
+    private final IntUnaryOperator mixer;
     private final Schema schema;
     private int[] buckets;
     private int[] hashes;
@@ -23,6 +25,12 @@ public final class GroupKeys {
     private int[] ordinals = new int[0];
 
     public GroupKeys(Schema input, List<String> keyNames) {
+        this(input, keyNames, GroupKeys::mix);
+    }
+
+    /** Tests swap the mixer to force every key to collide. */
+    GroupKeys(Schema input, List<String> keyNames, IntUnaryOperator mixer) {
+        this.mixer = mixer;
         if (keyNames.isEmpty()) {
             throw new IllegalArgumentException("grouping needs at least one key column");
         }
@@ -128,7 +136,7 @@ public final class GroupKeys {
         for (int i = 0; i < stores.length; i++) {
             hash = hash * 31 + stores[i].hash(batch.column(cols[i]), row);
         }
-        return mix(hash);
+        return mixer.applyAsInt(hash) & 0x7fffffff;
     }
 
     /** Spreads the bits, and keeps the result non-negative. */
