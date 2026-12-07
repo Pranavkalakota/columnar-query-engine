@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Copies a table's rows into batches of a new size. */
-final class Rechunk {
+public final class Rechunk {
 
     private Rechunk() {
     }
@@ -50,7 +50,8 @@ final class Rechunk {
         return InMemoryTable.of(schema, out);
     }
 
-    private static void copy(ColumnVector src, int from, ColumnVector dst, int to, int n) {
+    /** Copies n rows; string targets append, ignoring to. */
+    public static void copy(ColumnVector src, int from, ColumnVector dst, int to, int n) {
         switch (src.type()) {
             case INT32, DATE -> System.arraycopy(((IntVector) src).values(), from,
                     ((IntVector) dst).values(), to, n);

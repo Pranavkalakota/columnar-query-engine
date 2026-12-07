@@ -59,7 +59,7 @@ public final class BoxedRowScan implements RowOperator {
     }
 
     /** A DATE boxes as its epoch day. */
-    private static Object box(ColumnVector column, int row, DataType type) {
+    static Object box(ColumnVector column, int row, DataType type) {
         if (column.isNull(row)) {
             return null;
         }
