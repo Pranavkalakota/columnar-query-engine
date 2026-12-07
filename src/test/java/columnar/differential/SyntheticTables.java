@@ -73,7 +73,7 @@ final class SyntheticTables {
                 return Long.toString(value);
             }
             case INT32 -> {
-                int value = random.nextInt(50);
+                int value = key ? (int) id : random.nextInt(50);
                 if (isNull) {
                     batch.column(column).setNull(r);
                     return "NULL";

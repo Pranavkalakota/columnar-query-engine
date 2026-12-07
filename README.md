@@ -50,10 +50,7 @@ Work in progress. What is in the repository so far:
 - A logical plan API and an `Engine` that runs one plan on any engine
 - A checksummed columnar file with PLAIN, dictionary and RLE encodings
 - Zone-map pruning, tested on 10,000 random predicates
-
-Not built yet: scanning a columnar file from a plan, the
-SQL frontend, the optimizer, the Parquet reader, parallel execution, and outer
-and semi joins.
+- Colfile scans that read only the columns a plan names
 
 **Measured, at scale factor 0.1** (600,572 lineitem rows, in memory, single
 thread). TPC-H Q6, Q1 and Q3 run on all three engines, which agree on every
@@ -99,16 +96,11 @@ Speedups are reported against both row engines, not just the boxed one.
 DuckDB runs every test query as an oracle, in process over JDBC. A feature
 without a differential test is not done.
 
-The target is an equivalence matrix: every query identical across engine,
-batch size (1, 2, 3, 7, 64, 1000, 1024, 1025, 65536), thread count, optimizer
-rules on and off, zone maps on and off, and source format. Most real bugs show
-up as one failing cell in such a matrix rather than in a hand-written test.
-
-Two of those axes run today. `EquivalenceMatrixTest` puts 15 queries, TPC-H
-Q1, Q3 and Q6 plus eleven over synthetic tables with NULLs in every column,
-through all three engines at all nine batch sizes: 405 cells, each checked
-against DuckDB. Threads, optimizer rules, zone maps and source formats have no
-axis yet, because those parts are not built.
+`EquivalenceMatrixTest` puts 16 queries, TPC-H Q1, Q3 and Q6 plus twelve over
+synthetic tables full of NULLs, through all three engines at nine batch sizes
+(1, 2, 3, 7, 64, 1000, 1024, 1025, 65536), from memory and from a colfile with
+zone maps on and off: 1,296 cells, each checked against DuckDB. Most real bugs
+show up as one failing cell there rather than in a hand-written test.
 
 ## Build
 
@@ -147,25 +139,16 @@ functions, no nested Parquet types, no spill-to-disk, no cost-based optimizer,
 no distributed execution. Beating DuckDB is not a goal either; the goal is to
 land within a stated factor and explain the gap.
 
-## Intended layout
-
-Where the pieces are meant to go. Today `types/`, `vector/`, `storage/csv/`,
-`storage/colfile/`,
-`expr/` (with `expr/vec/` kernels), `exec/` (`row/`, `vec/`, `agg/` and
-`sort/`) and the logical plan in `plan/` exist, along with the differential
-tests and benchmarks under `src/test`; `sql/`, `cli/`, `catalog/`, the plan
-optimizer and `storage/parquet/` are the target.
+## Layout
 
 ```
 src/main/java/columnar/
   types/      DataType, Schema, Field
   vector/     ColumnVector subclasses, VectorBatch, validity bitmaps
-  storage/    csv/ colfile/ parquet/
+  storage/    in-memory tables, csv/ colfile/
   expr/       expression tree, row evaluator, vectorized kernels
-  plan/       logical/ optimizer/ physical/
-  exec/       row/ vec/ parallel/
-  sql/        lexer, parser, binder
-  cli/        REPL, result printer
+  plan/       logical plans
+  exec/       row/ vec/ agg/ sort/
 src/test/java/columnar/differential/
               DuckDB oracle, result comparator, equivalence matrix
 ```

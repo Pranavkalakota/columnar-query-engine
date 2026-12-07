@@ -11,6 +11,8 @@ import columnar.expr.BinaryOp;
 import columnar.expr.Expr;
 import columnar.plan.Plan;
 import columnar.storage.InMemoryTable;
+import columnar.storage.colfile.ColFileReader;
+import columnar.storage.colfile.ColFileWriter;
 import columnar.storage.csv.DelimitedOptions;
 import columnar.tpch.TpchData;
 import columnar.tpch.TpchPlans;
@@ -19,9 +21,12 @@ import columnar.types.DataType;
 import columnar.types.Field;
 import columnar.types.Schema;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -33,13 +38,15 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Every query, every engine, every PRD batch size, against DuckDB. */
+/** Every query, source, engine and batch size, against DuckDB. */
 class EquivalenceMatrixTest {
 
     static final int[] BATCH_SIZES = {1, 2, 3, 7, 64, 1000, 1024, 1025, 65536};
 
     private static final int T_ROWS = 70_000;
     private static final int U_ROWS = 600;
+    /** No batch size divides this, so batches straddle its end. */
+    private static final int GROUP_ROWS = 3001;
 
     private static final Schema T = Schema.of(
             Field.of("t_id", DataType.INT64), Field.of("t_k", DataType.INT32),
@@ -50,11 +57,19 @@ class EquivalenceMatrixTest {
             Field.of("u_id", DataType.INT64), Field.of("u_n", DataType.INT64),
             Field.of("u_s", DataType.VARCHAR), Field.of("u_w", DataType.DOUBLE));
 
+    private static final Schema S = Schema.of(Field.of("s_id", DataType.INT32),
+            Field.of("s_g", DataType.VARCHAR), Field.of("s_v", DataType.DOUBLE));
+
     @TempDir
     static Path dir;
     private static DuckDbOracle oracle;
     private static InMemoryTable t;
     private static InMemoryTable u;
+    private static InMemoryTable s;
+    private static final Map<InMemoryTable, ColFileReader> FILES = new IdentityHashMap<>();
+
+    /** Where rows come from, and whether scans may prune. */
+    private enum Source { MEMORY, COLFILE, COLFILE_NO_ZONE_MAPS }
 
     record Query(String name, String sql, boolean ordered, Supplier<Plan> plan) {
     }
@@ -65,10 +80,14 @@ class EquivalenceMatrixTest {
         Random random = new Random(20261204L);
         t = SyntheticTables.create(oracle, "t", T, T_ROWS, random);
         u = SyntheticTables.create(oracle, "u", U, U_ROWS, random);
+        s = SyntheticTables.create(oracle, "s", S, 10_000, random);
     }
 
     @AfterAll
-    static void close() {
+    static void close() throws IOException {
+        for (ColFileReader file : FILES.values()) {
+            file.close();
+        }
         if (oracle != null) {
             oracle.close();
         }
@@ -111,19 +130,48 @@ class EquivalenceMatrixTest {
             for (int batchSize : BATCH_SIZES) {
                 List<DynamicNode> cells = new ArrayList<>();
                 for (EngineKind kind : EngineKind.values()) {
-                    ExecConfig config = ExecConfig.of(kind).batchSize(batchSize);
-                    cells.add(DynamicTest.dynamicTest(kind.name(), () -> {
-                        if (expected[0] == null) {
-                            expected[0] = oracle.query(query.sql());
-                        }
-                        assertMatches(expected[0], engine.execute(query.plan().get(), config),
-                                query.ordered(), query.name() + " on " + config);
-                    }));
+                    for (Source source : Source.values()) {
+                        ExecConfig config = ExecConfig.of(kind).batchSize(batchSize)
+                                .zoneMaps(source != Source.COLFILE_NO_ZONE_MAPS);
+                        cells.add(DynamicTest.dynamicTest(kind + " " + source, () -> {
+                            if (expected[0] == null) {
+                                expected[0] = oracle.query(query.sql());
+                            }
+                            Plan plan = source == Source.MEMORY ? query.plan().get() : onFiles(query.plan().get());
+                            assertMatches(expected[0], engine.execute(plan, config), query.ordered(),
+                                    query.name() + " on " + source + " " + config);
+                        }));
+                    }
                 }
                 sizes.add(DynamicContainer.dynamicContainer("batch " + batchSize, cells));
             }
             return DynamicContainer.dynamicContainer(query.name(), sizes);
         });
+    }
+
+    /** The same plan, with every table scan reading a colfile. */
+    private static Plan onFiles(Plan plan) {
+        return switch (plan) {
+            case Plan.Scan s -> new Plan.FileScan(FILES.computeIfAbsent(s.table(), EquivalenceMatrixTest::file),
+                    s.columns());
+            case Plan.FileScan s -> s;
+            case Plan.Filter f -> new Plan.Filter(onFiles(f.input()), f.predicate());
+            case Plan.Project p -> new Plan.Project(onFiles(p.input()), p.names(), p.expressions());
+            case Plan.Aggregation a -> new Plan.Aggregation(onFiles(a.input()), a.keys(), a.aggregates());
+            case Plan.Sort s -> new Plan.Sort(onFiles(s.input()), s.keys());
+            case Plan.Limit l -> new Plan.Limit(onFiles(l.input()), l.count());
+            case Plan.Join j -> new Plan.Join(onFiles(j.probe()), onFiles(j.build()), j.probeKeys(), j.buildKeys());
+        };
+    }
+
+    private static ColFileReader file(InMemoryTable table) {
+        try {
+            Path path = dir.resolve("table" + FILES.size() + ".cqf");
+            ColFileWriter.write(path, table.schema(), table.batches(), GROUP_ROWS);
+            return ColFileReader.open(path);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private static List<Query> syntheticSuite() {
@@ -140,6 +188,11 @@ class EquivalenceMatrixTest {
                         () -> Plan.scan(t).filter(kInRange)
                                 .project(List.of("t_id", "x", "t_g"),
                                         List.of(Expr.col("t_id"), scaled, Expr.col("t_g")))),
+                new Query("narrow range on a sorted column",
+                        "SELECT s_v, s_id, s_g FROM s WHERE s_id >= 4000 AND s_id < 4500", false,
+                        () -> Plan.scan(s, "s_v", "s_id", "s_g").filter(
+                                and(cmp("s_id", BinaryOp.GREATER_OR_EQUAL, Expr.lit(4000L)),
+                                        cmp("s_id", BinaryOp.LESS, Expr.lit(4500L))))),
                 new Query("string equality filter",
                         "SELECT t_id, t_g FROM t WHERE t_g = 'ab'", false,
                         () -> Plan.scan(t, "t_id", "t_g").filter(cmp("t_g", BinaryOp.EQUAL, Expr.lit("ab")))),

@@ -285,6 +285,12 @@ The file is 379 MB against 732 MB of `.tbl` text, written in 3.3 s.
 - `l_partkey` has more distinct values per row group than a dictionary allows at SF1, so it falls back to PLAIN.
 - `l_comment` and `l_extendedprice` are nearly unique and stay PLAIN; only a general-purpose codec (LZ4, P2) would shrink them.
 
+### Q6 bytes read from that file
+
+- Q6 names 4 of 16 columns and reads 69.1 of 379.7 MB, 5.5x less. Measured 2026-12-07.
+- Zone maps skip 0 of 46 row groups, since `lineitem` is not sorted by ship date.
+- This counts bytes read, not time.
+
 ## What this does and does not show
 
 It shows what **batch-at-a-time execution with compiled kernels** buys over a

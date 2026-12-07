@@ -537,11 +537,14 @@ let such a table through and quietly ignored the configured batch size.
 
 Every query in `EquivalenceMatrixTest` carries its SQL for DuckDB and a plan
 for the engine, and runs on all three engines at the nine batch sizes the PRD
-lists. That is 405 cells, and each one is compared with the oracle, not merely
-with the other engines. Agreement among engines would miss a bug they share.
+lists. Each runs three ways: from memory, from a colfile, and from a colfile
+with zone maps off. That is 1,296 cells, and each one is compared with the
+oracle, not merely with the other engines. Agreement among engines would miss
+a bug they share. The colfiles use 3,001-row groups, a size no batch size
+divides, so batches keep running into the end of a group.
 
-Eleven of the fifteen queries run over synthetic tables of 70,000 and 600 rows
-with NULLs in every column, strings that include accents and emoji, and
+Twelve of the sixteen queries run over synthetic tables of up to 70,000 rows
+with NULLs in every column but the ids, strings that include accents and emoji, and
 duplicate join keys. The tables are loaded in batches of 997, a size no
 configuration uses, so every cell runs on a freshly recut table rather than
 the shape it was loaded in.
@@ -691,6 +694,22 @@ any skipped group holds a matching row, and it requires that pruning actually
 skips groups. Eleven deliberately unsound changes to the pruner and evaluator
 were each caught.
 
+## A colfile scan prunes only by the filter directly above it
+
+`Plan.scan` takes an open `ColFileReader` as well as a table. The scan decodes
+one row group at a time and copies slices of it into one reused batch of the
+configured size. Operators that keep rows already copied them, so reuse is
+safe. A batch never spans two groups, so some batches are short.
+
+When a filter sits directly on the scan, its predicate also goes to
+`ZoneMaps`, and the filter still checks every row. With anything in between it
+does not prune: below a `LIMIT`, skipping a group would change which rows the
+limit counts. `ExecConfig.zoneMaps(false)` turns pruning off.
+
+The row engines read through the same scan, and `RowScan` and `BoxedRowScan`
+kept their loops, so the measured in-memory baselines still stand. The file
+stays open across queries; whoever opened it closes it.
+
 ## Known divergences from the oracle
 
 - `SUM` over an integer column returns `INT64` here and `HUGEINT` in DuckDB.
@@ -699,8 +718,8 @@ were each caught.
   never reaches the gap.
 - An integer `SUM` past the 64-bit range fails here; DuckDB returns the right
   128-bit answer.
-- The vector engine refuses string `MIN`/`MAX` and NaN constants in filters;
-  the row engines handle both.
+- The vector engine refuses string `MIN`/`MAX`, and filters on `INT64` columns
+  or NaN constants; the row engines handle all three.
 - Not a divergence, but a trap for tests: within one query DuckDB merges
   expressions that differ only in a zero's sign, so `x / 0.0` and
   `x / -0.0` side by side both come back with one sign. And `-0.0` in SQL is a
