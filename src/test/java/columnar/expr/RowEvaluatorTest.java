@@ -112,6 +112,26 @@ class RowEvaluatorTest {
     }
 
     @Test
+    @DisplayName("string comparisons use DuckDB's code point order")
+    void stringsCompareByCodePoint() {
+        Schema one = Schema.of(Field.of("s", DataType.VARCHAR));
+        String[] strings = {"", "a", "ab", "\u00e9", "\uff5e", "\ud83d\ude00"};
+        try (DuckDbOracle oracle = DuckDbOracle.inMemory()) {
+            for (BinaryOp op : List.of(BinaryOp.LESS, BinaryOp.GREATER_OR_EQUAL, BinaryOp.EQUAL)) {
+                for (String a : strings) {
+                    for (String b : strings) {
+                        ObjectRow row = new ObjectRow(one);
+                        row.set(0, a);
+                        Object actual = new RowEvaluator(Expr.col("s").binary(op, Expr.lit(b)), one).evaluate(row);
+                        String text = "'%s' %s '%s'".formatted(a, op, b);
+                        assertEquals(oracle.query("SELECT " + text).rows().get(0).get(0), actual, text);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     @DisplayName("negation keeps the type, and overflow fails as it does in DuckDB")
     void negation() {
         Schema numbers = Schema.of(Field.of("i", DataType.INT32), Field.of("l", DataType.INT64),

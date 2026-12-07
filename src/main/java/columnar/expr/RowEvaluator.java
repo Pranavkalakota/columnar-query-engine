@@ -114,18 +114,7 @@ public final class RowEvaluator {
     }
 
     private static Object compare(BinaryOp op, Object l, Object r) {
-        int c;
-        if (l instanceof Number ln && r instanceof Number rn) {
-            c = (l instanceof Double || r instanceof Double)
-                    ? Ordering.compareDoubles(ln.doubleValue(), rn.doubleValue())
-                    : Long.compare(ln.longValue(), rn.longValue());
-        } else if (l instanceof String ls && r instanceof String rs) {
-            c = ls.compareTo(rs);
-        } else if (l instanceof Boolean lb && r instanceof Boolean rb) {
-            c = Boolean.compare(lb, rb);
-        } else {
-            throw new IllegalArgumentException("cannot compare " + l + " with " + r);
-        }
+        int c = Ordering.compareValues(l, r);
         return switch (op) {
             case EQUAL -> c == 0;
             case NOT_EQUAL -> c != 0;

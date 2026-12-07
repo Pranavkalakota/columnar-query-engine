@@ -22,6 +22,22 @@ public final class Ordering {
         return Boolean.compare(Double.isNaN(a), Double.isNaN(b));
     }
 
+    /** The evaluator's order: numerics widen, strings by code point. */
+    public static int compareValues(Object a, Object b) {
+        if (a instanceof Number x && b instanceof Number y) {
+            return a instanceof Double || b instanceof Double
+                    ? compareDoubles(x.doubleValue(), y.doubleValue())
+                    : Long.compare(x.longValue(), y.longValue());
+        }
+        if (a instanceof String x && b instanceof String y) {
+            return compareStrings(x, y);
+        }
+        if (a instanceof Boolean x && b instanceof Boolean y) {
+            return Boolean.compare(x, y);
+        }
+        throw new IllegalArgumentException("cannot compare " + a + " with " + b);
+    }
+
     /** Code point order, not UTF-16 order like compareTo. */
     public static int compareStrings(String a, String b) {
         int i = 0;
