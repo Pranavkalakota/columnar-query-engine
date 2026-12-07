@@ -49,8 +49,9 @@ Work in progress. What is in the repository so far:
 - Inner hash joins and `LIMIT` on both engines, enough to run TPC-H Q3
 - A logical plan API and an `Engine` that runs one plan on any engine
 - A checksummed columnar file with PLAIN, dictionary and RLE encodings
+- Zone-map pruning, tested on 10,000 random predicates
 
-Not built yet: zone-map pruning and scanning a columnar file from a plan, the
+Not built yet: scanning a columnar file from a plan, the
 SQL frontend, the optimizer, the Parquet reader, parallel execution, and outer
 and semi joins.
 

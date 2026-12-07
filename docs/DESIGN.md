@@ -658,6 +658,39 @@ rows in runs.
 - The test decodes every candidate, not only the one the writer picks, so a
   broken encoding cannot hide behind never winning.
 
+## Zone maps skip a row group only when no row can match
+
+`ZoneMaps.mayMatch` answers one question per row group: can any row make the
+predicate TRUE? It works out which of TRUE, FALSE and NULL each part of the
+predicate can produce, using only the chunk statistics. NOT swaps TRUE and
+FALSE, AND needs TRUE on both sides, OR on either. Combining sides this way
+forgets which row produced which value, so it can only say "maybe" too often,
+never "no" wrongly. Anything it does not understand, such as arithmetic or
+two columns, is "maybe".
+
+A comparison of a column against a constant checks only the two ends of the
+range, which is enough because each comparison only flips once as the value
+grows. That holds only if the range and the evaluator use the same order:
+
+- NaN is left out of min and max, so a chunk with NaN treats NaN as its max,
+  the top of DuckDB's order.
+- -0.0 and 0.0 compare equal in both.
+- An `INT64` against a double constant is converted to double in both, which
+  can merge neighbours but never reorders them.
+- Strings: min and max are by code point, but the row evaluator used Java's
+  `compareTo`, which is UTF-16 order and puts an emoji before `～`. A group
+  holding only emoji would be skipped for `s < '～'` while the evaluator said
+  it matched. DuckDB agrees with code point order, so the evaluator was the
+  bug. It now calls `Ordering.compareValues`, the same function the pruner
+  uses, so the two cannot drift apart again.
+
+`ZoneMapTest` runs 10,000 random predicates (nested NOT, AND, OR, IS NULL,
+NULL constants, mixed numeric types) over 24 row groups built to include
+constant, narrow, wide, all-NULL, one-NULL, NaN and emoji groups. It fails if
+any skipped group holds a matching row, and it requires that pruning actually
+skips groups. Eleven deliberately unsound changes to the pruner and evaluator
+were each caught.
+
 ## Known divergences from the oracle
 
 - `SUM` over an integer column returns `INT64` here and `HUGEINT` in DuckDB.
