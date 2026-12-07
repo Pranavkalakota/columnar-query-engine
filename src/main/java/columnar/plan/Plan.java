@@ -4,6 +4,7 @@ import columnar.exec.agg.Aggregate;
 import columnar.exec.sort.SortKey;
 import columnar.expr.Expr;
 import columnar.storage.InMemoryTable;
+import columnar.storage.colfile.ColFileReader;
 import columnar.types.DataType;
 import columnar.types.Field;
 import columnar.types.Schema;
@@ -20,6 +21,11 @@ public sealed interface Plan {
     /** Reads a table; with no columns named, all of them. */
     static Plan scan(InMemoryTable table, String... columns) {
         return checked(new Scan(table, List.of(columns)));
+    }
+
+    /** Reads an open colfile, which must outlive the query. */
+    static Plan scan(ColFileReader file, String... columns) {
+        return checked(new FileScan(file, List.of(columns)));
     }
 
     default Plan filter(Expr predicate) {
@@ -74,6 +80,17 @@ public sealed interface Plan {
         @Override
         public Schema schema() {
             return columns.isEmpty() ? table.schema() : table.schema().project(columns);
+        }
+    }
+
+    record FileScan(ColFileReader file, List<String> columns) implements Plan {
+        public FileScan {
+            columns = List.copyOf(columns);
+        }
+
+        @Override
+        public Schema schema() {
+            return columns.isEmpty() ? file.schema() : file.schema().project(columns);
         }
     }
 

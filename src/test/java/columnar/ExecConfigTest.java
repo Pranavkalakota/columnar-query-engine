@@ -1,7 +1,9 @@
 package columnar;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,7 +25,9 @@ class ExecConfigTest {
     @DisplayName("each setter returns a new config and leaves the original alone")
     void immutable() {
         ExecConfig original = ExecConfig.vector();
-        ExecConfig changed = original.batchSize(7).threads(3);
+        ExecConfig changed = original.zoneMaps(false).batchSize(7).threads(3);
+        assertTrue(original.zoneMaps());
+        assertFalse(changed.zoneMaps());
         assertEquals(1024, original.batchSize());
         assertEquals(1, original.threads());
         assertEquals(7, changed.batchSize());
@@ -34,7 +38,7 @@ class ExecConfigTest {
     @Test
     @DisplayName("refuses a missing engine and non-positive sizes")
     void validates() {
-        assertThrows(IllegalArgumentException.class, () -> new ExecConfig(null, 1024, 1));
+        assertThrows(IllegalArgumentException.class, () -> new ExecConfig(null, 1024, 1, true));
         assertThrows(IllegalArgumentException.class, () -> ExecConfig.vector().batchSize(0));
         assertThrows(IllegalArgumentException.class, () -> ExecConfig.vector().threads(-1));
     }

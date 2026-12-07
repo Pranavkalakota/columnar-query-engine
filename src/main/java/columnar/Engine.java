@@ -3,6 +3,7 @@ package columnar;
 import columnar.exec.row.BoxedRowScan;
 import columnar.exec.row.Row;
 import columnar.exec.row.RowAggregate;
+import columnar.exec.row.RowFileScan;
 import columnar.exec.row.RowFilter;
 import columnar.exec.row.RowGroupedAggregate;
 import columnar.exec.row.RowHashJoin;
@@ -13,6 +14,7 @@ import columnar.exec.row.RowScan;
 import columnar.exec.row.RowSelect;
 import columnar.exec.row.RowSort;
 import columnar.exec.vec.VectorAggregate;
+import columnar.exec.vec.VectorFileScan;
 import columnar.exec.vec.VectorFilter;
 import columnar.exec.vec.VectorGroupedAggregate;
 import columnar.exec.vec.VectorHashJoin;
@@ -45,7 +47,7 @@ public final class Engine {
     /** The physical operator tree, for callers that stream results. */
     public VectorOperator vectorPlan(Plan plan, ExecConfig config) {
         requireSupported(config, EngineKind.VECTOR);
-        return vector(plan, config.batchSize());
+        return vector(plan, config);
     }
 
     public RowOperator rowPlan(Plan plan, ExecConfig config) {
@@ -65,20 +67,24 @@ public final class Engine {
         }
     }
 
-    private VectorOperator vector(Plan plan, int size) {
+    private VectorOperator vector(Plan plan, ExecConfig config) {
+        int size = config.batchSize();
         return switch (plan) {
             case Plan.Scan s -> {
                 VectorOperator scan = new VectorScan(cut(s.table(), size));
                 yield s.columns().isEmpty() ? scan : new VectorProject(scan, s.columns(), refs(s.columns()));
             }
-            case Plan.Filter f -> new VectorFilter(vector(f.input(), size), f.predicate());
-            case Plan.Project p -> new VectorProject(vector(p.input(), size), p.names(), p.expressions());
+            case Plan.FileScan s -> fileScan(s, null, config);
+            case Plan.Filter f when f.input() instanceof Plan.FileScan s ->
+                    new VectorFilter(fileScan(s, f.predicate(), config), f.predicate());
+            case Plan.Filter f -> new VectorFilter(vector(f.input(), config), f.predicate());
+            case Plan.Project p -> new VectorProject(vector(p.input(), config), p.names(), p.expressions());
             case Plan.Aggregation a -> a.keys().isEmpty()
-                    ? new VectorAggregate(vector(a.input(), size), a.aggregates())
-                    : new VectorGroupedAggregate(vector(a.input(), size), a.keys(), a.aggregates(), size);
-            case Plan.Sort s -> new VectorSort(vector(s.input(), size), s.keys(), size);
-            case Plan.Limit l -> new VectorLimit(vector(l.input(), size), l.count());
-            case Plan.Join j -> new VectorHashJoin(vector(j.probe(), size), vector(j.build(), size),
+                    ? new VectorAggregate(vector(a.input(), config), a.aggregates())
+                    : new VectorGroupedAggregate(vector(a.input(), config), a.keys(), a.aggregates(), size);
+            case Plan.Sort s -> new VectorSort(vector(s.input(), config), s.keys(), size);
+            case Plan.Limit l -> new VectorLimit(vector(l.input(), config), l.count());
+            case Plan.Join j -> new VectorHashJoin(vector(j.probe(), config), vector(j.build(), config),
                     j.probeKeys(), j.buildKeys(), size);
         };
     }
@@ -91,6 +97,9 @@ public final class Engine {
                         ? new BoxedRowScan(table) : new RowScan(table);
                 yield s.columns().isEmpty() ? scan : new RowSelect(scan, s.columns(), s.columns());
             }
+            case Plan.FileScan s -> rowFileScan(s, null, config);
+            case Plan.Filter f when f.input() instanceof Plan.FileScan s ->
+                    new RowFilter(rowFileScan(s, f.predicate(), config), f.predicate());
             case Plan.Filter f -> new RowFilter(row(f.input(), config), f.predicate());
             case Plan.Project p -> columnsOnly(p.expressions())
                     ? new RowSelect(row(p.input(), config), p.names(), sources(p.expressions()))
@@ -103,6 +112,16 @@ public final class Engine {
             case Plan.Join j -> new RowHashJoin(row(j.probe(), config), row(j.build(), config),
                     j.probeKeys(), j.buildKeys());
         };
+    }
+
+    /** Prunes only by a filter directly above the scan. */
+    private static VectorFileScan fileScan(Plan.FileScan s, Expr predicate, ExecConfig config) {
+        return new VectorFileScan(s.file(), s.schema().names(), config.zoneMaps() ? predicate : null,
+                config.batchSize());
+    }
+
+    private static RowFileScan rowFileScan(Plan.FileScan s, Expr predicate, ExecConfig config) {
+        return new RowFileScan(fileScan(s, predicate, config), config.engine() == EngineKind.ROW_BOXED);
     }
 
     /** Recuts a table once per batch size, then reuses it. */

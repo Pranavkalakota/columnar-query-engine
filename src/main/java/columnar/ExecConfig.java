@@ -1,7 +1,7 @@
 package columnar;
 
-/** How to run a plan: engine, batch size, threads. */
-public record ExecConfig(EngineKind engine, int batchSize, int threads) {
+/** How to run a plan: engine, batch size, threads, toggles. */
+public record ExecConfig(EngineKind engine, int batchSize, int threads, boolean zoneMaps) {
 
     public static final int DEFAULT_BATCH_SIZE = 1024;
 
@@ -18,7 +18,7 @@ public record ExecConfig(EngineKind engine, int batchSize, int threads) {
     }
 
     public static ExecConfig of(EngineKind engine) {
-        return new ExecConfig(engine, DEFAULT_BATCH_SIZE, 1);
+        return new ExecConfig(engine, DEFAULT_BATCH_SIZE, 1, true);
     }
 
     public static ExecConfig vector() {
@@ -34,15 +34,20 @@ public record ExecConfig(EngineKind engine, int batchSize, int threads) {
     }
 
     public ExecConfig batchSize(int size) {
-        return new ExecConfig(engine, size, threads);
+        return new ExecConfig(engine, size, threads, zoneMaps);
     }
 
     public ExecConfig threads(int count) {
-        return new ExecConfig(engine, batchSize, count);
+        return new ExecConfig(engine, batchSize, count, zoneMaps);
+    }
+
+    /** Whether file scans may skip row groups; on by default. */
+    public ExecConfig zoneMaps(boolean on) {
+        return new ExecConfig(engine, batchSize, threads, on);
     }
 
     @Override
     public String toString() {
-        return engine + " batch=" + batchSize + " threads=" + threads;
+        return engine + " batch=" + batchSize + " threads=" + threads + " zoneMaps=" + zoneMaps;
     }
 }
