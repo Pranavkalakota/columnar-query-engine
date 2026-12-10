@@ -139,9 +139,12 @@ class SortSemanticsOracleTest {
 
     private static List<Long> ids(EngineKind kind, List<SortKey> keys, Expr where) {
         Plan source = where == null ? Plan.scan(table) : Plan.scan(table).filter(where);
+        return ids(kind, source.sort(withTiebreak(keys)));
+    }
+
+    private static List<Long> ids(EngineKind kind, Plan plan) {
         List<Long> ids = new ArrayList<>();
-        for (List<Object> row : new Engine().execute(source.sort(withTiebreak(keys)).select("id"),
-                ExecConfig.of(kind).batchSize(50)).rows()) {
+        for (List<Object> row : new Engine().execute(plan.select("id"), ExecConfig.of(kind).batchSize(50)).rows()) {
             ids.add((Long) row.get(0));
         }
         return ids;
@@ -152,6 +155,10 @@ class SortSemanticsOracleTest {
         assertEquals(ROWS, expected.size());
         for (EngineKind kind : EngineKind.values()) {
             assertEquals(expected, ids(kind, keys, null), kind + ", ORDER BY " + keys);
+            for (int n : new int[] {1, 40, 250}) {
+                assertEquals(expected.subList(0, n), ids(kind, Plan.scan(table).sort(withTiebreak(keys)).limit(n)),
+                        kind + ", ORDER BY " + keys + " LIMIT " + n);
+            }
         }
     }
 
@@ -170,6 +177,18 @@ class SortSemanticsOracleTest {
         check(List.of(SortKey.desc("s"), SortKey.asc("i")));
         check(List.of(SortKey.asc("b"), SortKey.desc("d")));
         check(List.of(SortKey.desc("dt"), SortKey.asc("s"), SortKey.desc("i")));
+    }
+
+    @Test
+    @DisplayName("every limit matches where -0.0 and 0.0 tie")
+    void everyLimitOverSignedZeros() {
+        List<SortKey> keys = List.of(SortKey.asc("d"), SortKey.desc("id"));
+        List<Long> expected = duckIds(keys, null);
+        for (EngineKind kind : EngineKind.values()) {
+            for (int n = 0; n <= ROWS; n++) {
+                assertEquals(expected.subList(0, n), ids(kind, Plan.scan(table).sort(keys).limit(n)), kind + " " + n);
+            }
+        }
     }
 
     @Test

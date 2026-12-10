@@ -236,6 +236,10 @@ class EquivalenceMatrixTest {
                         () -> Plan.scan(t, "t_id", "t_d", "t_g")
                                 .sort(SortKey.desc("t_d"), SortKey.asc("t_g"), SortKey.asc("t_id"))
                                 .limit(1500)),
+                new Query("multi-key sort of every row",
+                        "SELECT s_id, s_g, s_v FROM s ORDER BY s_g DESC, s_v, s_id", true,
+                        () -> Plan.scan(s)
+                                .sort(SortKey.desc("s_g"), SortKey.asc("s_v"), SortKey.asc("s_id"))),
                 new Query("limit zero",
                         "SELECT t_id FROM t LIMIT 0", true,
                         () -> Plan.scan(t, "t_id").limit(0)));

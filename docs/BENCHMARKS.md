@@ -22,7 +22,7 @@ java -Xms4g -Xmx4g -XX:+AlwaysPreTouch \
   -cp target/classes:target/test-classes \
   columnar.bench.Q6Benchmark data/sf0.1 8 15
 # or columnar.bench.Q1Benchmark data/sf0.1 10 21
-# or columnar.bench.SortBenchmark data/sf0.1 5 11
+# or columnar.bench.SortBenchmark data/sf0.1 5 11, plus a limit for TopN
 # or columnar.bench.Q3Benchmark data/sf0.1 8 15
 ```
 

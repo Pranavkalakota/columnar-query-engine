@@ -13,6 +13,7 @@ import columnar.exec.row.RowProject;
 import columnar.exec.row.RowScan;
 import columnar.exec.row.RowSelect;
 import columnar.exec.row.RowSort;
+import columnar.exec.row.RowTopN;
 import columnar.exec.vec.VectorAggregate;
 import columnar.exec.vec.VectorFileScan;
 import columnar.exec.vec.VectorFilter;
@@ -23,6 +24,7 @@ import columnar.exec.vec.VectorOperator;
 import columnar.exec.vec.VectorProject;
 import columnar.exec.vec.VectorScan;
 import columnar.exec.vec.VectorSort;
+import columnar.exec.vec.VectorTopN;
 import columnar.expr.Expr;
 import columnar.plan.Plan;
 import columnar.storage.InMemoryTable;
@@ -83,6 +85,8 @@ public final class Engine {
                     ? new VectorAggregate(vector(a.input(), config), a.aggregates())
                     : new VectorGroupedAggregate(vector(a.input(), config), a.keys(), a.aggregates(), size);
             case Plan.Sort s -> new VectorSort(vector(s.input(), config), s.keys(), size);
+            case Plan.Limit l when l.input() instanceof Plan.Sort s ->
+                    new VectorTopN(vector(s.input(), config), s.keys(), l.count(), size);
             case Plan.Limit l -> new VectorLimit(vector(l.input(), config), l.count());
             case Plan.Join j -> new VectorHashJoin(vector(j.probe(), config), vector(j.build(), config),
                     j.probeKeys(), j.buildKeys(), size);
@@ -108,6 +112,8 @@ public final class Engine {
                     ? new RowAggregate(row(a.input(), config), a.aggregates())
                     : new RowGroupedAggregate(row(a.input(), config), a.keys(), a.aggregates());
             case Plan.Sort s -> new RowSort(row(s.input(), config), s.keys());
+            case Plan.Limit l when l.input() instanceof Plan.Sort s ->
+                    new RowTopN(row(s.input(), config), s.keys(), l.count());
             case Plan.Limit l -> new RowLimit(row(l.input(), config), l.count());
             case Plan.Join j -> new RowHashJoin(row(j.probe(), config), row(j.build(), config),
                     j.probeKeys(), j.buildKeys());

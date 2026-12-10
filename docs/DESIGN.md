@@ -408,6 +408,32 @@ The row sort copies each row into its own array because the operator below
 it reuses a single cursor. It keeps a `DATE` as its integer day rather than a
 `LocalDate`, so an operator above it can still call `getInt` on it.
 
+## TopN keeps n rows instead of sorting them all
+
+`ORDER BY ... LIMIT n` needs only the best n rows. A limit directly above a
+sort becomes one TopN operator, which keeps n rows in a heap with the worst
+kept row on top. A new row must beat that one row or it is dropped. If the
+limit is larger than the input, the heap never fills and TopN is just a sort.
+
+- **The row engine compares before copying.** A losing row costs one comparison
+  on its sort keys and allocates nothing for primitive keys.
+- **The vector engine compares a column at a time.** Each batch's first key is
+  compared with the worst kept row in one loop, and later keys look only at the
+  rows still winning or tied. Only winners are copied out of the batch.
+- **Replaced rows are left in place.** String bytes are packed end to end, so a
+  slot cannot be overwritten. Dead rows stay until they outnumber both n and
+  4,096, then the live ones are copied to fresh buffers. At most about 2n rows
+  are held, plus 4,096 and one batch, even when every row wins.
+- **Ties go to the row that arrived first**, so TopN returns exactly what a
+  stable sort and a limit would. Compaction keeps arrival order for this reason.
+
+`TopNTest` checks that equality on 200 random orders full of ties, at limits
+from zero to past the end, and `SortSemanticsOracleTest` checks limits against
+DuckDB. Both sorts and both TopNs share one key comparison per engine.
+
+Only a limit directly on a sort is combined. With a projection in between, the
+full sort still runs.
+
 ## The join reuses the GROUP BY table, and undoes one of its rules
 
 A hash join's build side is a table from key to rows, and `GroupKeys` already
@@ -538,12 +564,12 @@ let such a table through and quietly ignored the configured batch size.
 Every query in `EquivalenceMatrixTest` carries its SQL for DuckDB and a plan
 for the engine, and runs on all three engines at the nine batch sizes the PRD
 lists. Each runs three ways: from memory, from a colfile, and from a colfile
-with zone maps off. That is 1,296 cells, and each one is compared with the
+with zone maps off. That is 1,377 cells, and each one is compared with the
 oracle, not merely with the other engines. Agreement among engines would miss
 a bug they share. The colfiles use 3,001-row groups, a size no batch size
 divides, so batches keep running into the end of a group.
 
-Twelve of the sixteen queries run over synthetic tables of up to 70,000 rows
+Thirteen of the seventeen queries run over synthetic tables of up to 70,000 rows
 with NULLs in every column but the ids, strings that include accents and emoji, and
 duplicate join keys. The tables are loaded in batches of 997, a size no
 configuration uses, so every cell runs on a freshly recut table rather than

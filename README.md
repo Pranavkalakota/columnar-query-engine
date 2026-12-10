@@ -47,6 +47,7 @@ Work in progress. What is in the repository so far:
 - A row-at-a-time `GROUP BY`, so the vectorized one has a baseline
 - `ORDER BY` on both engines, with DuckDB's NULL and string ordering
 - Inner hash joins and `LIMIT` on both engines, enough to run TPC-H Q3
+- TopN for `ORDER BY` with `LIMIT`, keeping n rows instead of sorting all
 - A logical plan API and an `Engine` that runs one plan on any engine
 - A checksummed columnar file with PLAIN, dictionary and RLE encodings
 - Zone-map pruning, tested on 10,000 random predicates
@@ -96,10 +97,10 @@ Speedups are reported against both row engines, not just the boxed one.
 DuckDB runs every test query as an oracle, in process over JDBC. A feature
 without a differential test is not done.
 
-`EquivalenceMatrixTest` puts 16 queries, TPC-H Q1, Q3 and Q6 plus twelve over
+`EquivalenceMatrixTest` puts 17 queries, TPC-H Q1, Q3 and Q6 plus thirteen over
 synthetic tables full of NULLs, through all three engines at nine batch sizes
 (1, 2, 3, 7, 64, 1000, 1024, 1025, 65536), from memory and from a colfile with
-zone maps on and off: 1,296 cells, each checked against DuckDB. Most real bugs
+zone maps on and off: 1,377 cells, each checked against DuckDB. Most real bugs
 show up as one failing cell there rather than in a hand-written test.
 
 ## Build

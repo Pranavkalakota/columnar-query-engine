@@ -18,7 +18,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Function;
 
-/** Times a full ORDER BY of lineitem on each engine. */
+/** Times an ORDER BY of lineitem, with an optional LIMIT. */
 public final class SortBenchmark {
 
     private SortBenchmark() {
@@ -66,13 +66,15 @@ public final class SortBenchmark {
         Path tbl = Path.of(args.length > 0 ? args[0] : "data/sf0.1").resolve("lineitem.tbl");
         int warmups = args.length > 1 ? Integer.parseInt(args[1]) : 5;
         int runs = args.length > 2 ? Integer.parseInt(args[2]) : 11;
+        long limit = args.length > 3 ? Long.parseLong(args[3]) : Long.MAX_VALUE;
 
         InMemoryTable table = InMemoryTable.load(tbl, TpchSchemas.LINEITEM, DelimitedOptions.tbl(), 1024);
         System.out.println(Benchmark.environment());
         System.out.printf("%s: %,d rows, ORDER BY %s%n", tbl, table.rowCount(), ORDER);
 
         Engine engine = new Engine();
-        Plan plan = Plan.scan(table).sort(ORDER);
+        Plan sort = Plan.scan(table).sort(ORDER);
+        Plan plan = limit == Long.MAX_VALUE ? sort : sort.limit(limit);
         Function<EngineKind, Benchmark.Result> measure = kind -> Benchmark.measure(kind.name(), warmups, runs,
                 () -> kind == EngineKind.VECTOR
                         ? runVector(engine.vectorPlan(plan, ExecConfig.of(kind)))
