@@ -63,6 +63,7 @@ output and match DuckDB:
 | Q1 | 148.20 ms | 87.57 ms | 29.35 ms | **2.9x** over tuned |
 | Q3, two joins | 120.04 ms | 29.91 ms | 11.49 ms | **2.6x** over tuned |
 | Sort, 600K rows | 452.74 ms | 384.29 ms | 232.49 ms | **1.6x** over tuned |
+| Same sort, `LIMIT 10` | 98.50 ms | 5.78 ms | 0.95 ms | **6.1x** over tuned |
 
 At scale factor 1 (6,001,215 rows), Q6 holds at **11.3x** over tuned: 274.90 ms against 24.23 ms.
 
@@ -72,6 +73,7 @@ keeps 98.5%, and every surviving row still needs a per-row hash probe that
 batching cannot remove. 12.4x is what vectorization buys on a selective scan;
 2.6x to 2.9x is what it buys when hashing dominates, in a join or a `GROUP BY`;
 1.6x is what it buys on a sort, which is mostly moving and comparing data.
+With `LIMIT 10`, TopN runs that sort about 265x faster than sorting everything.
 
 The tuned row engine interprets the expression tree once per row and boxes the
 intermediates, so neither figure is attributable to SIMD alone. Method,

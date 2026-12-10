@@ -219,6 +219,37 @@ three different types that call cannot be inlined. The known fix is to
 encode the sort keys into fixed-width normalized keys and compare those as
 plain integers or bytes, which is what DuckDB does. It has not been done here.
 
+## TopN: the same sort with LIMIT 10, scale factor 0.1
+
+The query from the previous section with `LIMIT 10` added, which the planner
+runs as TopN. Same flags, 5 warmups, 11 measured runs, run on 2026-12-10
+alternating with the full sort. The round with the lowest ratio:
+
+| Engine | median | min | max |
+|---|---:|---:|---:|
+| `ROW_BOXED` | 98.50 ms | 77.78 | 131.36 |
+| `ROW_TUNED` | 5.78 ms | 5.29 | 5.84 |
+| `VECTOR` | 0.95 ms | 0.88 | 1.46 |
+
+**`VECTOR` is 6.1x faster than `ROW_TUNED`.** Three rounds gave 6.08x, 6.34x
+and 6.60x. Against the vector engine's own full sort in the same rounds,
+244.24 to 270.89 ms, TopN is **265x to 291x faster**. The prediction was 20x.
+
+**Why so much more than predicted.** The full sort copies all 16 columns of
+600,572 rows and makes about 11 million comparisons. TopN reads one column.
+Once the heap holds ten early ship dates, almost no row beats the worst of
+them, so each batch costs one comparison loop over `l_shipdate` and nothing is
+copied. That is about 1.5 ns per row.
+
+**Why the boxed engine barely gains.** `ROW_BOXED` boxes all 16 columns of
+every row before TopN sees it, and that scan cost is most of its 98 ms. The
+tuned engine reads only the key through a primitive getter, so a losing row
+costs it about 10 ns.
+
+This is the friendliest case for TopN: a small limit and a first key with
+many distinct values. With a limit near the row count, TopN does the work of a
+full sort.
+
 ## Scale check at SF1: correctness and memory, not speed
 
 `columnar.tpch.TpchScaleCheck` loads `customer`, `orders` and `lineitem`, runs
