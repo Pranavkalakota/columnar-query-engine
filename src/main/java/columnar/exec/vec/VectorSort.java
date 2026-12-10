@@ -11,9 +11,7 @@ public final class VectorSort implements VectorOperator {
 
     private final VectorOperator child;
     private final List<SortKey> keys;
-    private final int[] keyColumns;
-    private final boolean[] descending;
-    private final boolean[] nullsFirst;
+    private final BufferOrder keyOrder;
     private final int batchSize;
     private ColumnBuffer[] buffers;
     private int[] order = new int[0];
@@ -22,25 +20,14 @@ public final class VectorSort implements VectorOperator {
     private boolean drained;
 
     public VectorSort(VectorOperator child, List<SortKey> keys, int batchSize) {
-        if (keys.isEmpty()) {
-            throw new IllegalArgumentException("a sort needs at least one key");
-        }
         if (batchSize < 1) {
             throw new IllegalArgumentException("batch size must be positive: " + batchSize);
         }
         this.child = child;
         this.keys = List.copyOf(keys);
         this.batchSize = batchSize;
-        Schema schema = child.schema();
-        this.keyColumns = new int[this.keys.size()];
-        this.descending = new boolean[this.keys.size()];
-        this.nullsFirst = new boolean[this.keys.size()];
-        for (int k = 0; k < keyColumns.length; k++) {
-            keyColumns[k] = schema.requireIndexOf(this.keys.get(k).column());
-            descending[k] = this.keys.get(k).descending();
-            nullsFirst[k] = this.keys.get(k).nullsFirst();
-        }
-        this.buffers = freshBuffers();
+        this.keyOrder = new BufferOrder(child.schema(), this.keys);
+        this.buffers = ColumnBuffer.forSchema(child.schema());
     }
 
     @Override
@@ -51,7 +38,7 @@ public final class VectorSort implements VectorOperator {
     @Override
     public void open() {
         child.open();
-        buffers = freshBuffers();
+        buffers = ColumnBuffer.forSchema(child.schema());
         rows = 0;
         emitted = 0;
         drained = false;
@@ -78,15 +65,6 @@ public final class VectorSort implements VectorOperator {
         return out;
     }
 
-    private ColumnBuffer[] freshBuffers() {
-        Schema schema = child.schema();
-        ColumnBuffer[] fresh = new ColumnBuffer[schema.size()];
-        for (int c = 0; c < fresh.length; c++) {
-            fresh[c] = ColumnBuffer.create(schema.type(c));
-        }
-        return fresh;
-    }
-
     /** Copies everything, so upstream may reuse its batches. */
     private void drain() {
         VectorBatch batch;
@@ -106,27 +84,7 @@ public final class VectorSort implements VectorOperator {
         for (int i = 0; i < rows; i++) {
             order[i] = i;
         }
-        IntSort.sort(order, rows, this::compareRows);
-    }
-
-    /** NULLs go where each key says, either direction. */
-    private int compareRows(int i, int j) {
-        for (int k = 0; k < keyColumns.length; k++) {
-            ColumnBuffer buffer = buffers[keyColumns[k]];
-            boolean iNull = buffer.isNull(i);
-            boolean jNull = buffer.isNull(j);
-            if (iNull || jNull) {
-                if (iNull && jNull) {
-                    continue;
-                }
-                return iNull == nullsFirst[k] ? -1 : 1;
-            }
-            int c = buffer.compare(i, j);
-            if (c != 0) {
-                return descending[k] ? -c : c;
-            }
-        }
-        return 0;
+        IntSort.sort(order, rows, (i, j) -> keyOrder.compare(buffers, i, j));
     }
 
     @Override

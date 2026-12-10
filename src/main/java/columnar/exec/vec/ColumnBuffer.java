@@ -2,6 +2,7 @@ package columnar.exec.vec;
 
 import columnar.types.Ordering;
 import columnar.types.DataType;
+import columnar.types.Schema;
 import columnar.vector.BooleanVector;
 import columnar.vector.ColumnVector;
 import columnar.vector.DoubleVector;
@@ -24,6 +25,15 @@ abstract class ColumnBuffer {
             case BOOLEAN -> new Booleans();
             case VARCHAR -> new StringColumnBuffer();
         };
+    }
+
+    /** One empty buffer per column. */
+    static ColumnBuffer[] forSchema(Schema schema) {
+        ColumnBuffer[] buffers = new ColumnBuffer[schema.size()];
+        for (int c = 0; c < buffers.length; c++) {
+            buffers[c] = create(schema.type(c));
+        }
+        return buffers;
     }
 
     boolean isNull(int i) {
