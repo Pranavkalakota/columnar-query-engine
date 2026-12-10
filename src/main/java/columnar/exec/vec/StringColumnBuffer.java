@@ -35,6 +35,16 @@ final class StringColumnBuffer extends ColumnBuffer {
         return Ordering.compareUtf8(pool, offsets[i], offsets[i + 1], pool, offsets[j], offsets[j + 1]);
     }
 
+    @Override
+    void compareEach(ColumnVector v, int[] rows, int n, int j, int[] out) {
+        byte[] data = ((StringVector) v).data();
+        int[] bounds = ((StringVector) v).offsets();
+        for (int i = 0; i < n; i++) {
+            out[i] = Ordering.compareUtf8(data, bounds[rows[i]], bounds[rows[i] + 1],
+                    pool, offsets[j], offsets[j + 1]);
+        }
+    }
+
     /** Appends in row order, as a StringVector requires. */
     @Override
     void gather(int[] order, int from, int n, ColumnVector out) {

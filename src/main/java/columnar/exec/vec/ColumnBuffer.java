@@ -75,6 +75,9 @@ abstract class ColumnBuffer {
     /** Compares two non-null entries. */
     abstract int compare(int i, int j);
 
+    /** Signs of v's rows against entry j; NULLs get junk. */
+    abstract void compareEach(ColumnVector v, int[] rows, int n, int j, int[] out);
+
     /** Writes entries order[from..from+n) into rows 0..n of out. */
     abstract void gather(int[] order, int from, int n, ColumnVector out);
 
@@ -100,6 +103,15 @@ abstract class ColumnBuffer {
         @Override
         int compare(int i, int j) {
             return Integer.compare(values[i], values[j]);
+        }
+
+        @Override
+        void compareEach(ColumnVector v, int[] rows, int n, int j, int[] out) {
+            int[] source = ((IntVector) v).values();
+            int pivot = values[j];
+            for (int i = 0; i < n; i++) {
+                out[i] = Integer.compare(source[rows[i]], pivot);
+            }
         }
 
         @Override
@@ -135,6 +147,15 @@ abstract class ColumnBuffer {
         }
 
         @Override
+        void compareEach(ColumnVector v, int[] rows, int n, int j, int[] out) {
+            long[] source = ((LongVector) v).values();
+            long pivot = values[j];
+            for (int i = 0; i < n; i++) {
+                out[i] = Long.compare(source[rows[i]], pivot);
+            }
+        }
+
+        @Override
         void gather(int[] order, int from, int n, ColumnVector out) {
             long[] target = ((LongVector) out).values();
             for (int r = 0; r < n; r++) {
@@ -167,6 +188,15 @@ abstract class ColumnBuffer {
         }
 
         @Override
+        void compareEach(ColumnVector v, int[] rows, int n, int j, int[] out) {
+            double[] source = ((DoubleVector) v).values();
+            double pivot = values[j];
+            for (int i = 0; i < n; i++) {
+                out[i] = Ordering.compareDoubles(source[rows[i]], pivot);
+            }
+        }
+
+        @Override
         void gather(int[] order, int from, int n, ColumnVector out) {
             double[] target = ((DoubleVector) out).values();
             for (int r = 0; r < n; r++) {
@@ -196,6 +226,14 @@ abstract class ColumnBuffer {
         @Override
         int compare(int i, int j) {
             return Boolean.compare(values[i], values[j]);
+        }
+
+        @Override
+        void compareEach(ColumnVector v, int[] rows, int n, int j, int[] out) {
+            BooleanVector source = (BooleanVector) v;
+            for (int i = 0; i < n; i++) {
+                out[i] = Boolean.compare(source.get(rows[i]), values[j]);
+            }
         }
 
         @Override
