@@ -52,11 +52,65 @@ public final class DoubleCompiler {
             }
             return new Negate(node(unary.input(), schema));
         }
+        if (expr instanceof Expr.Case c) {
+            if (c.type(schema) != DataType.DOUBLE) {
+                throw new UnsupportedOperationException("not a double CASE: " + c);
+            }
+            DoubleKernel[] values = new DoubleKernel[c.whens().size() + 1];
+            for (int b = 0; b < c.whens().size(); b++) {
+                values[b] = branch(c.whens().get(b).value(), schema);
+            }
+            values[values.length - 1] = c.otherwise() == null ? null : branch(c.otherwise(), schema);
+            return new Case(new CaseSplit(c, schema), values);
+        }
         if (expr instanceof Expr.Binary binary && binary.op().isArithmetic()) {
             requireDouble(binary, schema);
             return new Arith(binary.op(), node(binary.left(), schema), node(binary.right(), schema));
         }
         throw new UnsupportedOperationException("no kernel for " + expr);
+    }
+
+    /** A NULL branch compiles to null. */
+    private static DoubleKernel branch(Expr value, Schema schema) {
+        return value instanceof Expr.Literal l && l.value() == null ? null : node(value, schema);
+    }
+
+    /** Each branch computes only the rows it claimed. */
+    private static final class Case implements DoubleKernel {
+        private final CaseSplit split;
+        private final DoubleKernel[] values;
+        private double[] scratch = new double[0];
+        private boolean[] scratchValid = new boolean[0];
+
+        Case(CaseSplit split, DoubleKernel[] values) {
+            this.split = split;
+            this.values = values;
+        }
+
+        @Override
+        public boolean evaluate(VectorBatch batch, int[] sel, int n, double[] out, boolean[] valid) {
+            if (scratch.length < n) {
+                scratch = new double[n];
+                scratchValid = new boolean[n];
+            }
+            split.split(batch, sel, n);
+            boolean all = true;
+            for (int b = 0; b < values.length; b++) {
+                int count = split.counts[b];
+                int[] at = split.positions[b];
+                if (count == 0) {
+                    continue;
+                }
+                boolean branchAll = values[b] != null
+                        && values[b].evaluate(batch, split.rows[b], count, scratch, scratchValid);
+                for (int k = 0; k < count; k++) {
+                    out[at[k]] = scratch[k];
+                    valid[at[k]] = values[b] != null && (branchAll || scratchValid[k]);
+                }
+                all &= branchAll;
+            }
+            return all;
+        }
     }
 
     /** Integer arithmetic is refused rather than widened silently. */
