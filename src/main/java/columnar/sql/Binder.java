@@ -2,6 +2,7 @@ package columnar.sql;
 
 import columnar.catalog.Catalog;
 import columnar.exec.agg.Aggregate;
+import columnar.exec.sort.SortKey;
 import columnar.expr.BinaryOp;
 import columnar.expr.Expr;
 import columnar.plan.Plan;
@@ -287,7 +288,7 @@ public final class Binder {
     }
 
 
-    // ---- expressions and grouping
+    // ---- expressions, grouping and ordering
 
     private Expr translate(Node node, Schema schema, ExprTranslator.Rewrite rewrite) {
         return new ExprTranslator(schema, this::resolve, clause, rewrite).translate(node);
@@ -429,18 +430,75 @@ public final class Binder {
         return (int) k - 1;
     }
 
-    /** Projects the select list, then applies LIMIT. */
+    /** Projects the select list, then DISTINCT, ORDER BY and LIMIT. */
     private Plan finish(Plan input, Ast.Select select, List<Ast.SelectItem> items, ExprTranslator.Rewrite scope) {
+        Schema schema = input.schema();
         clause = "SELECT";
-        List<String> names = new ArrayList<>();
         List<Expr> exprs = new ArrayList<>();
+        List<String> display = new ArrayList<>();
         for (Ast.SelectItem item : items) {
-            exprs.add(translate(item.expr(), input.schema(), scope));
-            names.add(item.alias() != null ? item.alias()
-                    : item.expr() instanceof Ast.Column c ? c.name() : "col" + (names.size() + 1));
+            exprs.add(translate(item.expr(), schema, scope));
+            display.add(outputName(item, display.size()));
         }
-        Plan plan = input.project(names, exprs);
-        return select.limit() == null ? plan : plan.limit(select.limit());
+        int visible = exprs.size();
+        clause = "ORDER BY";
+        List<SortKey> keys = new ArrayList<>();
+        for (Ast.OrderItem o : select.orderBy()) {
+            int index = orderTarget(o.expr(), items);
+            if (index < 0) {
+                index = exprs.indexOf(translate(o.expr(), schema, scope));
+            }
+            if (index < 0) {
+                if (select.distinct()) {
+                    throw SqlException.at(o.expr().pos(), "with SELECT DISTINCT, ORDER BY must use the select list");
+                }
+                exprs.add(translate(o.expr(), schema, scope));
+                index = exprs.size() - 1;
+            }
+            keys.add(new SortKey("#" + index, o.descending(), Boolean.TRUE.equals(o.nullsFirst())));
+        }
+        List<String> internal = new ArrayList<>();
+        for (int i = 0; i < exprs.size(); i++) {
+            internal.add("#" + i);
+        }
+        Plan plan = input.project(internal, exprs);
+        if (select.distinct()) {
+            plan = plan.aggregate(internal.subList(0, visible), List.of(Aggregate.countStar("#count")));
+        }
+        if (!keys.isEmpty()) {
+            plan = plan.sort(keys);
+        }
+        if (select.limit() != null) {
+            plan = plan.limit(select.limit());
+        }
+        return plan.project(display, internal.subList(0, visible).stream().<Expr>map(Expr::col).toList());
     }
 
+    /** ORDER BY may name a select item by position or alias. */
+    private static int orderTarget(Node o, List<Ast.SelectItem> items) {
+        if (o instanceof Ast.Literal l && l.kind() == Ast.LiteralKind.INTEGER) {
+            return position(l, items.size(), "ORDER BY");
+        }
+        if (o instanceof Ast.Column c && c.table() == null) {
+            for (int i = 0; i < items.size(); i++) {
+                if (c.name().equalsIgnoreCase(items.get(i).alias())) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static String outputName(Ast.SelectItem item, int index) {
+        if (item.alias() != null) {
+            return item.alias();
+        }
+        return switch (item.expr()) {
+            case Ast.Column c -> c.name();
+            case Ast.Call c when c.args().size() == 1 && c.args().get(0) instanceof Ast.Star -> "count_star()";
+            case Ast.Call c when c.args().size() == 1 && c.args().get(0) instanceof Ast.Column col ->
+                    c.name().toLowerCase(Locale.ROOT) + "(" + col.name() + ")";
+            default -> "col" + (index + 1);
+        };
+    }
 }
