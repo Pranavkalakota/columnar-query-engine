@@ -3,10 +3,14 @@ package columnar.sql;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import columnar.tpch.TpchPlans;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -88,5 +92,63 @@ class SelectParserTest {
         String text = sql == null ? "" : sql.replace("\\n", "\n");
         SqlException e = assertThrows(SqlException.class, () -> Parser.parse(text));
         assertEquals("line " + line + ", column " + column + ": " + message, e.getMessage());
+    }
+
+    private static void parsesOrRefuses(String sql) {
+        try {
+            Parser.parse(sql);
+        } catch (SqlException expected) {
+            // the one exception the parser may throw
+        }
+    }
+
+    @Test
+    @DisplayName("random token soup never hangs and throws only SqlException")
+    void tokenSoup() {
+        String[] vocabulary = ("SELECT FROM WHERE GROUP BY HAVING ORDER LIMIT AS JOIN ON AND OR NOT IS NULL BETWEEN IN"
+                + " LIKE CASE WHEN THEN ELSE END CAST DATE DISTINCT ASC DESC NULLS FIRST a b t 1 2.5 'x' \"q\""
+                + " , . ( ) ; * + - / = <> < <= > >= count").split(" ");
+        Random random = new Random(20261211L);
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            for (int i = 0; i < 30_000; i++) {
+                StringBuilder sql = new StringBuilder(random.nextBoolean() ? "SELECT " : "");
+                int length = random.nextInt(25);
+                for (int j = 0; j < length; j++) {
+                    sql.append(vocabulary[random.nextInt(vocabulary.length)]).append(' ');
+                }
+                parsesOrRefuses(sql.toString());
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("mutated TPC-H queries never hang and throw only SqlException")
+    void mutatedQueries() {
+        Random random = new Random(20261212L);
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            for (String sql : TPCH) {
+                List<Token> original = Lexer.tokenize(sql);
+                for (int i = 0; i < 3_000; i++) {
+                    List<Token> tokens = new ArrayList<>(original.subList(0, original.size() - 1));
+                    for (int edits = 1 + random.nextInt(3); edits > 0 && !tokens.isEmpty(); edits--) {
+                        int at = random.nextInt(tokens.size());
+                        switch (random.nextInt(3)) {
+                            case 0 -> tokens.remove(at);
+                            case 1 -> tokens.add(at, tokens.get(random.nextInt(tokens.size())));
+                            default -> tokens.set(at, tokens.get(random.nextInt(tokens.size())));
+                        }
+                    }
+                    parsesOrRefuses(tokens.stream().map(SelectParserTest::text).collect(Collectors.joining(" ")));
+                }
+            }
+        });
+    }
+
+    private static String text(Token token) {
+        return switch (token.type()) {
+            case STRING -> "'" + token.text().replace("'", "''") + "'";
+            case QUOTED_IDENTIFIER -> "\"" + token.text().replace("\"", "\"\"") + "\"";
+            default -> token.text();
+        };
     }
 }
