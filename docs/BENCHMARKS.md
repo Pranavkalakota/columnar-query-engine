@@ -252,16 +252,16 @@ full sort.
 
 ## Scale check at SF1: correctness and memory, not speed
 
-`columnar.tpch.TpchScaleCheck` loads `customer`, `orders` and `lineitem`, runs
-Q1, Q3, every group behind Q3's limit, and Q6 on all three engines, and
-compares each result with DuckDB. Run with the PRD's settings
-(`-Xms8g -Xmx8g -XX:+AlwaysPreTouch -XX:+UseParallelGC`) on 2026-12-04:
+`columnar.tpch.TpchScaleCheck` loads `customer`, `orders`, `lineitem` and
+`part`, runs Q1, Q3, every group behind Q3's limit, Q6, Q12 and Q14 on all three
+engines, and compares each result with DuckDB. Run with the PRD's settings
+(`-Xms8g -Xmx8g -XX:+AlwaysPreTouch -XX:+UseParallelGC`) on 2026-12-10:
 
 | | SF0.1 | SF1 |
 |---|---:|---:|
 | lineitem rows | 600,572 | 6,001,215 |
-| three tables loaded | 0.2 s | 2.0 s |
-| heap they occupy | 139 MB | 1,389 MB |
+| four tables loaded | 0.3 s | 2.3 s |
+| heap they occupy | 143 MB | 1,429 MB |
 | vector Q6, bytes allocated per row | 0.120 | 0.104 |
 | `ROW_TUNED` Q6, bytes allocated per row | 35.8 | 35.6 |
 
@@ -275,7 +275,8 @@ The load itself was profiled with JFR on 2026-12-05. It showed a String, a
 `char[]` and a `FloatingDecimal` buffer for every double field: 629 bytes
 allocated per `lineitem` row. Parsing decimals straight from the bytes (see
 DESIGN.md) cut that to 212 bytes per row, all primitive arrays allocated once
-per batch, and the three-table load from 2.8 s to 2.0 s with the same flags.
+per batch, and the three-table load, before `part` was added, from 2.8 s to
+2.0 s with the same flags.
 Results did not change: every query above still matches DuckDB.
 
 The timings that program prints are single unwarmed runs and are not quoted

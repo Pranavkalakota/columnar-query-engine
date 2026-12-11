@@ -529,8 +529,8 @@ than packed to the front, so the output batch can keep the input's selection
 vector unchanged. Packing would have meant copying every passed-through column
 to match, which is the cost selection vectors exist to avoid.
 
-Only double expressions can be computed for now, as everywhere else in the
-vector engine; anything else is refused when the operator is built.
+Only double expressions can be computed for now; anything else is refused when
+the operator is built. Aggregates also accept integer `CASE` expressions.
 
 A scan that names columns is planned as a scan followed by a projection. The
 in-memory table holds every column anyway, so this saves nothing yet; it is
@@ -564,12 +564,12 @@ let such a table through and quietly ignored the configured batch size.
 Every query in `EquivalenceMatrixTest` carries its SQL for DuckDB and a plan
 for the engine, and runs on all three engines at the nine batch sizes the PRD
 lists. Each runs three ways: from memory, from a colfile, and from a colfile
-with zone maps off. That is 1,377 cells, and each one is compared with the
+with zone maps off. That is 1,701 cells, and each one is compared with the
 oracle, not merely with the other engines. Agreement among engines would miss
 a bug they share. The colfiles use 3,001-row groups, a size no batch size
 divides, so batches keep running into the end of a group.
 
-Thirteen of the seventeen queries run over synthetic tables of up to 70,000 rows
+Fifteen of the twenty-one queries run over synthetic tables of up to 70,000 rows
 with NULLs in every column but the ids, strings that include accents and emoji, and
 duplicate join keys. The tables are loaded in batches of 997, a size no
 configuration uses, so every cell runs on a freshly recut table rather than
@@ -736,6 +736,41 @@ The row engines read through the same scan, and `RowScan` and `BoxedRowScan`
 kept their loops, so the measured in-memory baselines still stand. The file
 stays open across queries; whoever opened it closes it.
 
+## CASE, IN and LIKE
+
+DuckDB was asked first, and its answers set the rules:
+
+- **LIKE has no escape character.** A backslash in a pattern is a literal
+  backslash, so `'a%' LIKE 'a\%'` is false. Postgres would treat it as an
+  escape.
+- **`_` matches one character, not one byte.** An emoji is one `_`.
+- **A miss against a list holding NULL is NULL.** `2 IN (1, NULL)` is NULL,
+  so `NOT IN` with a NULL in the list never passes a row.
+- **A NULL `WHEN` falls through to the next branch**, like FALSE.
+
+The row engines evaluate the three new nodes directly; `NOT IN` and `NOT LIKE`
+are `NOT` over them, so three-valued logic needs nothing new.
+
+The vector filter compiles `IN`, `LIKE`, string `<>` and int or date column
+pairs into kernels. A NULL row never passes, negated or not. LIKE matches on
+the UTF-8 bytes, with `_` taking a whole character from its lead byte. A
+pattern that is a literal followed by `%` becomes a starts-with check.
+
+**Vector CASE splits the rows instead of computing every branch.** Each `WHEN`
+runs as a filter over the rows no earlier `WHEN` claimed. Its value is
+computed only for the rows it claims and written back to their positions, and
+`ELSE` takes the rest. A branch never computes a row it does not own.
+
+**Q12's `x = a OR x = b` is planned as `x IN (a, b)`**, because the vector
+filter has no `OR`. The two are equal under three-valued logic, and the oracle
+still runs the query as TPC-H writes it.
+
+`CaseInLikeOracleTest` checks 5,000 random LIKEs against DuckDB on both
+matchers, a third of them built from their own text so that many match. That
+test found a bug: Java's regex `$` matches before a trailing newline, so the
+pattern `%` + newline was taken for a plain prefix. Q12 and Q14 match DuckDB on
+every engine at SF0.1 and SF1.
+
 ## Known divergences from the oracle
 
 - `SUM` over an integer column returns `INT64` here and `HUGEINT` in DuckDB.
@@ -744,8 +779,9 @@ stays open across queries; whoever opened it closes it.
   never reaches the gap.
 - An integer `SUM` past the 64-bit range fails here; DuckDB returns the right
   128-bit answer.
-- The vector engine refuses string `MIN`/`MAX`, and filters on `INT64` columns
-  or NaN constants; the row engines handle all three.
+- The vector engine refuses string `MIN`/`MAX`, filters on `INT64` columns or
+  NaN constants, `OR`, and a NULL inside an `IN` list; the row engines handle
+  all of these.
 - Not a divergence, but a trap for tests: within one query DuckDB merges
   expressions that differ only in a zero's sign, so `x / 0.0` and
   `x / -0.0` side by side both come back with one sign. And `-0.0` in SQL is a
