@@ -55,7 +55,7 @@ Work in progress. What is in the repository so far:
 - Colfile scans that read only the columns a plan names
 
 **Measured, at scale factor 0.1** (600,572 lineitem rows, in memory, single
-thread). TPC-H Q6, Q1 and Q3 run on all three engines, which agree on every
+thread). TPC-H Q6, Q1, Q3, Q12 and Q14 run on all three engines, which agree on every
 output and match DuckDB:
 
 | Query | `ROW_BOXED` | `ROW_TUNED` | `VECTOR` | vector speedup |
@@ -63,6 +63,8 @@ output and match DuckDB:
 | Q6 | 98.34 ms | 25.71 ms | 2.08 ms | **12.4x** over tuned |
 | Q1 | 148.20 ms | 87.57 ms | 29.35 ms | **2.9x** over tuned |
 | Q3, two joins | 120.04 ms | 29.91 ms | 11.49 ms | **2.6x** over tuned |
+| Q12, join and CASE | 145.57 ms | 32.45 ms | 4.41 ms | **7.4x** over tuned |
+| Q14, join, CASE and LIKE | 100.75 ms | 16.32 ms | 2.09 ms | **7.8x** over tuned |
 | Sort, 600K rows | 452.74 ms | 384.29 ms | 232.49 ms | **1.6x** over tuned |
 | Same sort, `LIMIT 10` | 98.50 ms | 5.78 ms | 0.95 ms | **6.1x** over tuned |
 
@@ -72,9 +74,11 @@ The gap between them is the interesting part. Q6's filter keeps 1.9% of rows,
 so the kernel chain discards almost everything before the aggregate runs. Q1's
 keeps 98.5%, and every surviving row still needs a per-row hash probe that
 batching cannot remove. 12.4x is what vectorization buys on a selective scan;
-2.6x to 2.9x is what it buys when hashing dominates, in a join or a `GROUP BY`;
-1.6x is what it buys on a sort, which is mostly moving and comparing data.
-With `LIMIT 10`, TopN runs that sort about 265x faster than sorting everything.
+2.6x to 2.9x is what it buys when hashing dominates, in a join or a
+`GROUP BY`; Q12 and Q14 sit between, at 7.4x and 7.8x, because their filters
+drop most rows before a small join; 1.6x is what it buys on a sort, which is
+mostly moving and comparing data. With `LIMIT 10`, TopN runs that sort about
+265x faster than sorting everything.
 
 The tuned row engine interprets the expression tree once per row and boxes the
 intermediates, so neither figure is attributable to SIMD alone. Method,
@@ -124,6 +128,34 @@ mvn test
 It runs TPC-H Q1, Q3, Q6, Q12 and Q14 on all three engines, checks every
 result against DuckDB, then times Q6 on each engine. From a fresh clone at
 SF0.1 the whole run takes about 15 seconds.
+
+## Testing
+
+```
+mvn test                                  # all 2,094 tests, about 30 seconds
+mvn test -Dtest=EquivalenceMatrixTest     # 21 queries x 81 configs vs DuckDB
+mvn test -Dtest='*OracleTest'             # semantics pinned to DuckDB
+mvn test -Dtest='Tpch*Test'               # TPC-H Q1, Q3, Q6, Q12, Q14 at SF0.01
+./demo.sh 1                               # every query at SF1 vs DuckDB
+```
+
+Every test generates its own data; only `demo.sh` and the benchmarks read
+`data/`. The benchmarks run from compiled classes:
+
+```
+mvn -q test-compile
+CP=target/classes:target/test-classes
+java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.Q6Benchmark data/sf0.1 8 15
+java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.Q1Benchmark data/sf0.1 10 21
+java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.Q3Benchmark data/sf0.1 8 15
+java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.Q12Q14Benchmark data/sf0.1 Q12 8 15
+java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.Q12Q14Benchmark data/sf0.1 Q14 8 15
+java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.SortBenchmark data/sf0.1 5 11
+java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.SortBenchmark data/sf0.1 5 11 10
+```
+
+Each prints the median, min and max per engine and refuses to print a speedup
+when the engines disagree. Method and caveats are in `docs/BENCHMARKS.md`.
 
 ## Generating data
 

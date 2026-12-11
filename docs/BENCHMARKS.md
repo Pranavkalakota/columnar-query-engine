@@ -24,6 +24,7 @@ java -Xms4g -Xmx4g -XX:+AlwaysPreTouch \
 # or columnar.bench.Q1Benchmark data/sf0.1 10 21
 # or columnar.bench.SortBenchmark data/sf0.1 5 11, plus a limit for TopN
 # or columnar.bench.Q3Benchmark data/sf0.1 8 15
+# or columnar.bench.Q12Q14Benchmark data/sf0.1 Q12 8 15 (or Q14)
 ```
 
 ## The harness settles between engines, and it mattered
@@ -180,6 +181,29 @@ So 12.4x is what vectorization buys on a selective scan-and-aggregate, and 2.9x
 is what it buys when the filter passes nearly everything and the query is
 dominated by hashing. Quoting the first figure alone would describe the
 friendlier half of the engine.
+
+## TPC-H Q12 and Q14, scale factor 0.1
+
+Both run as TPC-H writes them, except that Q12's `x = a OR x = b` is planned
+as `x IN (a, b)`, which is equal under three-valued logic. 8 warmups, 15
+measured runs, three rounds each on 2026-12-11. The round with the lowest
+ratio:
+
+| Query | `ROW_BOXED` | `ROW_TUNED` | `VECTOR` |
+|---|---:|---:|---:|
+| Q12 | 145.57 ms | 32.45 ms | 4.41 ms |
+| Q14 | 100.75 ms | 16.32 ms | 2.09 ms |
+
+**`VECTOR` is 7.4x faster than `ROW_TUNED` on Q12 and 7.8x on Q14.** Rounds
+gave 7.36x to 7.41x on Q12 and 7.82x to 8.53x on Q14. All engines return the
+same rows: 647 and 945 `MAIL` lines, 620 and 943 `SHIP` lines, and a promo
+share of 16.28%.
+
+**Why they land between Q3 and Q6.** Both filter `lineitem` hard before the
+join. Q14 keeps one month of ship dates, 1.3% of rows; Q12 keeps a year of receipt
+dates, two ship modes and two date orderings, 0.5% of rows. The kernels discard
+those rows a batch at a time, as in Q6, and the join that follows is small.
+Q3's lineitem filter keeps over half the rows, so its time goes to hashing.
 
 ## A full sort of lineitem, scale factor 0.1
 
