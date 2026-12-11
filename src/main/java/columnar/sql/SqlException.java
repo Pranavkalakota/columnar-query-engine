@@ -12,6 +12,10 @@ public final class SqlException extends RuntimeException {
         this.column = column;
     }
 
+    static SqlException at(Ast.Pos pos, String message) {
+        return new SqlException(message, pos.line(), pos.column());
+    }
+
     public int line() {
         return line;
     }
