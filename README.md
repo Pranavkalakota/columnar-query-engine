@@ -114,6 +114,17 @@ Requires JDK 21 or newer and Maven.
 mvn test
 ```
 
+## Demo
+
+```
+./demo.sh      # SF0.1; generates the data on the first run
+./demo.sh 1    # SF1, 6 million lineitem rows, 8 GB heap
+```
+
+It runs TPC-H Q1, Q3, Q6, Q12 and Q14 on all three engines, checks every
+result against DuckDB, then times Q6 on each engine. From a fresh clone at
+SF0.1 the whole run takes about 15 seconds.
+
 ## Generating data
 
 TPC-H data comes from DuckDB's `tpch` extension and is written as both Parquet
