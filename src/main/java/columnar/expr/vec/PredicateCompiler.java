@@ -53,6 +53,12 @@ public final class PredicateCompiler {
     }
 
     private static BatchPredicate kernel(Expr expr, Schema schema) {
+        if (expr instanceof Expr.In in) {
+            return MatchKernels.in(in, false, schema);
+        }
+        if (expr instanceof Expr.Like like) {
+            return MatchKernels.like(like, false, schema);
+        }
         if (expr instanceof Expr.Unary unary) {
             return switch (unary.op()) {
                 case IS_NULL -> nullCheck(unary.input(), true, schema);
@@ -90,6 +96,12 @@ public final class PredicateCompiler {
 
     /** NOT flips a comparison; exact because doubles order totally. */
     private static BatchPredicate negated(Expr inner, Schema schema) {
+        if (inner instanceof Expr.In in) {
+            return MatchKernels.in(in, true, schema);
+        }
+        if (inner instanceof Expr.Like like) {
+            return MatchKernels.like(like, true, schema);
+        }
         if (inner instanceof Expr.Unary unary) {
             return switch (unary.op()) {
                 case NOT -> kernel(unary.input(), schema);
@@ -142,7 +154,7 @@ public final class PredicateCompiler {
     }
 
     /** Refuses a literal an int column cannot hold exactly. */
-    private static int narrow(Object value, Expr expr) {
+    static int narrow(Object value, Expr expr) {
         if (value instanceof Double d && d != Math.rint(d)) {
             throw new UnsupportedOperationException("fractional literal on an int column: " + expr);
         }

@@ -50,7 +50,7 @@ public final class StringCompare {
     }
 
     /** Lengths first, so most rows never compare a byte. */
-    private static boolean equalAt(byte[] data, int[] offsets, int row, byte[] c) {
+    static boolean equalAt(byte[] data, int[] offsets, int row, byte[] c) {
         int start = offsets[row];
         return offsets[row + 1] - start == c.length
                 && Arrays.equals(data, start, start + c.length, c, 0, c.length);
@@ -68,4 +68,6 @@ public final class StringCompare {
             return eq((StringVector) batch.column(index), constant, sel, n, out);
         }
     }
+
+
 }
