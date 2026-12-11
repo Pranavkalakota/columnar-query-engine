@@ -30,6 +30,14 @@ public final class Parser {
         this.tokens = tokens;
     }
 
+    public static Ast.Select parse(String sql) {
+        Parser parser = new Parser(Lexer.tokenize(sql));
+        Ast.Select select = parser.statement();
+        parser.accept(TokenType.SEMICOLON);
+        parser.expect(TokenType.EOF, "end of query");
+        return select;
+    }
+
     /** Parses one expression and nothing after it. */
     public static Node parseExpression(String sql) {
         Parser parser = new Parser(Lexer.tokenize(sql));
@@ -38,7 +46,95 @@ public final class Parser {
         return node;
     }
 
+    private Ast.Select statement() {
+        boolean explain = acceptKeyword("EXPLAIN");
+        expectKeyword("SELECT");
+        boolean distinct = acceptKeyword("DISTINCT");
+        List<Ast.SelectItem> items = new ArrayList<>();
+        do {
+            items.add(selectItem());
+        } while (accept(TokenType.COMMA));
+        expectKeyword("FROM");
+        Ast.TableRef from = tableRef();
+        List<Ast.Join> joins = new ArrayList<>();
+        while (true) {
+            if (accept(TokenType.COMMA)) {
+                joins.add(new Ast.Join(tableRef(), null));
+            } else if (peekKeyword("JOIN") || peekKeyword("INNER")) {
+                acceptKeyword("INNER");
+                expectKeyword("JOIN");
+                Ast.TableRef table = tableRef();
+                expectKeyword("ON");
+                joins.add(new Ast.Join(table, expr()));
+            } else {
+                break;
+            }
+        }
+        Node where = acceptKeyword("WHERE") ? expr() : null;
+        List<Node> groupBy = new ArrayList<>();
+        if (acceptKeyword("GROUP")) {
+            expectKeyword("BY");
+            do {
+                groupBy.add(expr());
+            } while (accept(TokenType.COMMA));
+        }
+        Node having = acceptKeyword("HAVING") ? expr() : null;
+        List<Ast.OrderItem> orderBy = new ArrayList<>();
+        if (acceptKeyword("ORDER")) {
+            expectKeyword("BY");
+            do {
+                orderBy.add(orderItem());
+            } while (accept(TokenType.COMMA));
+        }
+        Long limit = null;
+        if (acceptKeyword("LIMIT")) {
+            Token count = expect(TokenType.INTEGER, "a row count");
+            limit = integer(count);
+        }
+        return new Ast.Select(explain, distinct, List.copyOf(items), from, List.copyOf(joins), where,
+                List.copyOf(groupBy), having, List.copyOf(orderBy), limit);
+    }
+
+    private Ast.SelectItem selectItem() {
+        if (peek().type() == TokenType.STAR) {
+            return new Ast.SelectItem(new Ast.Star(null, Pos.of(next())), null);
+        }
+        Node expr = expr();
+        return new Ast.SelectItem(expr, alias());
+    }
+
     /** An optional alias, with or without AS. */
+    private String alias() {
+        if (acceptKeyword("AS")) {
+            return identifier("an alias");
+        }
+        TokenType type = peek().type();
+        return type == TokenType.IDENTIFIER || type == TokenType.QUOTED_IDENTIFIER ? next().text() : null;
+    }
+
+    private Ast.TableRef tableRef() {
+        Token name = peek();
+        return new Ast.TableRef(identifier("a table name"), alias(), Pos.of(name));
+    }
+
+    private Ast.OrderItem orderItem() {
+        Node expr = expr();
+        boolean descending = acceptKeyword("DESC");
+        if (!descending) {
+            acceptKeyword("ASC");
+        }
+        Boolean nullsFirst = null;
+        if (acceptKeyword("NULLS")) {
+            if (acceptKeyword("FIRST")) {
+                nullsFirst = true;
+            } else {
+                expectKeyword("LAST");
+                nullsFirst = false;
+            }
+        }
+        return new Ast.OrderItem(expr, descending, nullsFirst);
+    }
+
     Node expr() {
         Node left = and();
         while (peekKeyword("OR")) {
