@@ -7,12 +7,15 @@ import columnar.plan.Plan;
 import columnar.sql.Ast.Node;
 import columnar.storage.InMemoryTable;
 import columnar.types.DataType;
+import columnar.types.Field;
 import columnar.types.Schema;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /** Resolves a parsed SELECT against a catalog into a plan. */
 public final class Binder {
@@ -23,6 +26,10 @@ public final class Binder {
 
     /** One FROM table; internal names are unique across the query. */
     private record Source(String alias, InMemoryTable table, Ast.TableRef ref, List<String> internal) {
+    }
+
+    /** A WHERE or ON conjunct, translated, with the tables it reads. */
+    private record Conjunct(Node node, Expr expr, Set<Integer> sources) {
     }
 
     private final Catalog catalog;
@@ -45,7 +52,8 @@ public final class Binder {
     private Bound select(Ast.Select select) {
         addSources(select);
         Plan plan = joinAll(select);
-        return new Bound(finish(plan, select, select.items(), node -> null), select.explain());
+        List<Ast.SelectItem> items = expandStars(select.items());
+        return new Bound(finish(plan, select, items, node -> null), select.explain());
     }
 
     // ---- FROM and joins
@@ -88,21 +96,85 @@ public final class Binder {
         return scan.project(source.internal(), names.stream().<Expr>map(Expr::col).toList());
     }
 
-    /** Filters the one table on every WHERE conjunct. */
+    /** Pushes single-table conjuncts down, joins on equalities, filters the rest. */
     private Plan joinAll(Ast.Select select) {
-        if (sources.size() > 1) {
-            throw SqlException.at(sources.get(1).ref().pos(), "joins are not supported");
-        }
         List<Node> nodes = new ArrayList<>();
         split(select.where(), nodes);
         clause = "WHERE";
-        Plan plan = scan(sources.get(0));
+        select.joins().forEach(j -> split(j.on(), nodes));
+        List<Field> all = new ArrayList<>();
+        List<Plan> plans = new ArrayList<>();
+        for (Source source : sources) {
+            Plan scan = scan(source);
+            plans.add(scan);
+            all.addAll(scan.schema().fields());
+        }
+        Schema combined = Schema.of(all);
+        List<Conjunct> pending = new ArrayList<>();
         for (Node node : nodes) {
-            Expr expr = translate(node, plan.schema(), n -> null);
-            requireBoolean(expr, plan.schema(), node);
-            plan = plan.filter(expr);
+            Expr expr = translate(node, combined, n -> null);
+            requireBoolean(expr, combined, node);
+            Set<Integer> read = new LinkedHashSet<>();
+            columns(expr, read);
+            if (read.size() == 1) {
+                int only = read.iterator().next();
+                plans.set(only, plans.get(only).filter(expr));
+            } else {
+                pending.add(new Conjunct(node, expr, read));
+            }
+        }
+        Set<Integer> joined = new LinkedHashSet<>(List.of(0));
+        Plan plan = plans.get(0);
+        while (joined.size() < sources.size()) {
+            plan = joinNext(plan, plans, joined, pending);
+        }
+        for (Conjunct c : pending) {
+            plan = plan.filter(c.expr());
         }
         return plan;
+    }
+
+    private Plan joinNext(Plan plan, List<Plan> plans, Set<Integer> joined, List<Conjunct> pending) {
+        for (int next = 0; next < sources.size(); next++) {
+            if (joined.contains(next)) {
+                continue;
+            }
+            List<String> probe = new ArrayList<>();
+            List<String> build = new ArrayList<>();
+            List<Conjunct> used = new ArrayList<>();
+            for (Conjunct c : pending) {
+                if (c.expr() instanceof Expr.Binary b && b.op() == BinaryOp.EQUAL
+                        && b.left() instanceof Expr.ColumnRef l && b.right() instanceof Expr.ColumnRef r) {
+                    int ls = sourceOf.get(l.name().toLowerCase(Locale.ROOT));
+                    int rs = sourceOf.get(r.name().toLowerCase(Locale.ROOT));
+                    if (joined.contains(ls) && rs == next || joined.contains(rs) && ls == next) {
+                        Expr.ColumnRef mine = ls == next ? l : r;
+                        Expr.ColumnRef theirs = ls == next ? r : l;
+                        requireSameType(plan.schema(), theirs, plans.get(next).schema(), mine, c.node());
+                        probe.add(theirs.name());
+                        build.add(mine.name());
+                        used.add(c);
+                    }
+                }
+            }
+            if (!probe.isEmpty()) {
+                pending.removeAll(used);
+                joined.add(next);
+                return plan.join(plans.get(next), probe, build);
+            }
+        }
+        Source stuck = sources.stream().filter(s -> !joined.contains(sources.indexOf(s))).findFirst().orElseThrow();
+        throw SqlException.at(stuck.ref().pos(), "no equality condition joins '" + stuck.alias()
+                + "' to the tables before it; cross joins are not supported");
+    }
+
+    private static void requireSameType(Schema ls, Expr.ColumnRef l, Schema rs, Expr.ColumnRef r, Node at) {
+        DataType lt = l.type(ls);
+        DataType rt = r.type(rs);
+        if (lt != rt) {
+            throw SqlException.at(at.pos(), "join keys " + l.name() + " (" + lt + ") and " + r.name() + " (" + rt
+                    + ") have different types");
+        }
     }
 
     private static void split(Node node, List<Node> out) {
@@ -112,6 +184,55 @@ public final class Binder {
         } else if (node != null) {
             out.add(node);
         }
+    }
+
+    /** Collects which FROM tables an expression reads. */
+    private void columns(Expr expr, Set<Integer> out) {
+        switch (expr) {
+            case Expr.ColumnRef c -> out.add(sourceOf.get(c.name().toLowerCase(Locale.ROOT)));
+            case Expr.Literal l -> { }
+            case Expr.Unary u -> columns(u.input(), out);
+            case Expr.Binary b -> {
+                columns(b.left(), out);
+                columns(b.right(), out);
+            }
+            case Expr.Case c -> {
+                c.whens().forEach(w -> {
+                    columns(w.condition(), out);
+                    columns(w.value(), out);
+                });
+                if (c.otherwise() != null) {
+                    columns(c.otherwise(), out);
+                }
+            }
+            case Expr.In in -> columns(in.input(), out);
+            case Expr.Like like -> columns(like.input(), out);
+        }
+    }
+
+    private List<Ast.SelectItem> expandStars(List<Ast.SelectItem> items) {
+        List<Ast.SelectItem> out = new ArrayList<>();
+        for (Ast.SelectItem item : items) {
+            if (!(item.expr() instanceof Ast.Star star)) {
+                out.add(item);
+                continue;
+            }
+            boolean found = false;
+            for (Source s : sources) {
+                if (star.table() == null || s.alias().equalsIgnoreCase(star.table())) {
+                    found = true;
+                    List<String> names = s.table().schema().names();
+                    for (int i = 0; i < names.size(); i++) {
+                        out.add(new Ast.SelectItem(new Ast.Column(s.alias(), names.get(i), star.pos()),
+                                s.internal().get(i)));
+                    }
+                }
+            }
+            if (!found) {
+                throw SqlException.at(star.pos(), "unknown table '" + star.table() + "'");
+            }
+        }
+        return out;
     }
 
     /** A column's internal name, or an error naming what went wrong. */
@@ -164,9 +285,6 @@ public final class Binder {
         List<String> names = new ArrayList<>();
         List<Expr> exprs = new ArrayList<>();
         for (Ast.SelectItem item : items) {
-            if (item.expr() instanceof Ast.Star star) {
-                throw SqlException.at(star.pos(), "* is not supported");
-            }
             exprs.add(translate(item.expr(), input.schema(), scope));
             names.add(item.alias() != null ? item.alias()
                     : item.expr() instanceof Ast.Column c ? c.name() : "col" + (names.size() + 1));
