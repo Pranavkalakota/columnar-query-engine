@@ -5,6 +5,8 @@ import columnar.exec.agg.AggregateFunction;
 import columnar.expr.Expr;
 import columnar.expr.vec.DoubleCompiler;
 import columnar.expr.vec.DoubleKernel;
+import columnar.expr.vec.LongCompiler;
+import columnar.expr.vec.LongKernel;
 import columnar.types.DataType;
 import columnar.types.Schema;
 import columnar.vector.VectorBatch;
@@ -45,7 +47,9 @@ abstract class GroupFolder {
                 if (type != DataType.INT32 && type != DataType.INT64) {
                     throw new UnsupportedOperationException("no kernel for " + function + " over " + type);
                 }
-                yield ColumnFolders.integerSums(column(expr, input), type, mean);
+                yield expr instanceof Expr.ColumnRef
+                        ? ColumnFolders.integerSums(column(expr, input), type, mean)
+                        : new LongSums(LongCompiler.compile(expr, input), mean);
             }
         };
     }
@@ -133,6 +137,60 @@ abstract class GroupFolder {
                 return null;
             }
             return mean ? sums[group] / counts[group] : sums[group];
+        }
+    }
+
+    /** Exact integer sums over a compiled expression. */
+    private static final class LongSums extends GroupFolder {
+        private final LongKernel kernel;
+        private final boolean mean;
+        private long[] sums = new long[64];
+        private double[] means = new double[64];
+        private long[] counts = new long[64];
+        private long[] values = new long[0];
+        private boolean[] valid = new boolean[0];
+
+        LongSums(LongKernel kernel, boolean mean) {
+            this.kernel = kernel;
+            this.mean = mean;
+        }
+
+        @Override
+        void ensure(int groups) {
+            if (groups > sums.length) {
+                int size = Math.max(groups, sums.length * 2);
+                sums = Arrays.copyOf(sums, size);
+                means = Arrays.copyOf(means, size);
+                counts = Arrays.copyOf(counts, size);
+            }
+        }
+
+        @Override
+        void fold(VectorBatch batch, int[] ordinals, int rows) {
+            if (values.length < rows) {
+                values = new long[rows];
+                valid = new boolean[rows];
+            }
+            boolean all = kernel.evaluate(batch, batch.selection(), rows, values, valid);
+            for (int i = 0; i < rows; i++) {
+                if (all || valid[i]) {
+                    int group = ordinals[i];
+                    if (mean) {
+                        means[group] += values[i];
+                    } else {
+                        sums[group] = Math.addExact(sums[group], values[i]);
+                    }
+                    counts[group]++;
+                }
+            }
+        }
+
+        @Override
+        Object result(int group) {
+            if (counts[group] == 0) {
+                return null;
+            }
+            return mean ? (Object) (means[group] / counts[group]) : (Object) sums[group];
         }
     }
 }
