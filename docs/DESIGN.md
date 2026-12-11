@@ -793,3 +793,51 @@ every engine at SF0.1 and SF1.
   generation time so both sides read identical data. Double addition is not
   associative, so sums depend on evaluation order, which is why comparison uses
   a relative tolerance rather than equality.
+
+## SQL is parsed by hand, and the binder plans the joins
+
+- **The lexer counts columns in code points**, so an error after an emoji still
+  points at the right place. Every token keeps its line and column, and every
+  `SqlException` message starts with them.
+- **Precedence is one method per level**: `OR`, then `AND`, then `NOT`, then a
+  single comparison or `IS`/`BETWEEN`/`IN`/`LIKE`, then `+ -`, then `* /`, then
+  unary minus. Comparisons do not chain, so `a = b = c` is an error rather than
+  a silent `(a = b) = c`.
+- **`BETWEEN` parses its bounds one level below comparison.** Its bounds are
+  arithmetic expressions, so the parser never sees the `AND` inside
+  `x BETWEEN 1 AND 2 AND y` as a boolean `AND`.
+- **Nesting stops at depth 512.** A recursive descent parser turns ten thousand
+  `(` into a `StackOverflowError`; the PRD wants only `SqlException` out of the
+  parser, so the fuzzers include that input.
+- **`-9223372036854775808` is special-cased**, because its digits alone overflow
+  a long before the minus sign is applied.
+- **Joins are planned from the `WHERE` clause.** `WHERE` and every `ON` are split
+  into `AND` conjuncts. A conjunct that reads one table becomes a single filter
+  directly on that table's scan. A column-equals-column conjunct between a
+  joined table and the next one becomes a hash-join key. Tables join left-deep
+  in `FROM` order, each new table as the build side, and whatever is left
+  filters the joined rows. There are no cross joins, so a table with no
+  equality linking it in is an error.
+- **Join keys must have the same type.** DuckDB would cast an `INTEGER` key to
+  `BIGINT`; the hash table compares raw values, so the binder refuses instead.
+- **Colliding column names become `alias.column`** inside the plan, which is
+  what makes a self-join work.
+- **`x = a OR x = b` becomes `x IN (a, b)`**, which DuckDB also does. It is the
+  same under three-valued logic, and the vector filter has `IN` but no `OR`.
+- **A string compared with a `DATE` is a date**, matching DuckDB's implicit
+  cast, so `t_d BETWEEN '1994-09-01' AND '1994-10-01'` works.
+- **An untyped `NULL` takes the type of the expression next to it**: the other
+  side of an operator, the other branches of a `CASE`, the input of `IN`.
+- **`GROUP BY` accepts an expression, a position, or a select alias, but a real
+  column wins over an alias of the same name.** DuckDB confirmed that order:
+  `SELECT CASE ... END AS t_k ... GROUP BY t_k` groups by the column.
+- **The select list is projected under internal names** (`#0`, `#1`, ...), so
+  `ORDER BY` can add hidden columns and two outputs can share a display name.
+  A last projection drops the hidden columns and applies the display names.
+- **`CAST` only folds constants.** `CAST('1998-09-02' AS DATE)` is how DuckDB's
+  TPC-H text writes dates; there is no cast operator in the engine.
+- **The vector engine still refuses many expressions the binder accepts**, such
+  as a column compared with an expression, mixed integer widths, or `MIN` of a
+  string. `SqlOracleTest` therefore requires the row engines to match DuckDB
+  on every query and lets the vector engine either match or refuse. The SQL
+  prompt reruns a refused query on `rowtuned` and says so.

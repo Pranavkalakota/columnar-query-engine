@@ -53,6 +53,8 @@ Work in progress. What is in the repository so far:
 - A checksummed columnar file with PLAIN, dictionary and RLE encodings
 - Zone-map pruning, tested on 10,000 random predicates
 - Colfile scans that read only the columns a plan names
+- A hand-written SQL lexer, parser and binder; errors give line and column
+- A SQL prompt with `EXPLAIN`, dot-commands and aligned result tables
 
 **Measured, at scale factor 0.1** (600,572 lineitem rows, in memory, single
 thread). TPC-H Q6, Q1, Q3, Q12 and Q14 run on all three engines, which agree on every
@@ -110,6 +112,11 @@ synthetic tables full of NULLs, through all three engines at nine batch sizes
 zone maps on and off: 1,701 cells, each checked against DuckDB. Most real bugs
 show up as one failing cell there rather than in a hand-written test.
 
+SQL gets the same treatment. `SqlOracleTest` binds 86 hand-written queries
+over random tables with NULLs and checks each against DuckDB on every engine,
+and every TPC-H query runs from its SQL text. The parser is fuzzed with random
+token soup and mutated TPC-H queries, which must parse or raise `SqlException`.
+
 ## Build
 
 Requires JDK 21 or newer and Maven.
@@ -129,13 +136,45 @@ It runs TPC-H Q1, Q3, Q6, Q12 and Q14 on all three engines, checks every
 result against DuckDB, then times Q6 on each engine. From a fresh clone at
 SF0.1 the whole run takes about 15 seconds.
 
+## SQL prompt
+
+```
+./sql.sh       # SF0.1; generates the data on the first run
+```
+
+```
+columnar> SELECT l_shipmode, count(*) FROM lineitem
+     ...> GROUP BY 1 ORDER BY 2 DESC LIMIT 3;
++------------+--------------+
+| l_shipmode | count_star() |
++------------+--------------+
+| SHIP       |        85988 |
+| MAIL       |        85954 |
+| TRUCK      |        85953 |
++------------+--------------+
+3 rows
+Run time: 22.3 ms on vector
+```
+
+The grammar is `SELECT [DISTINCT] ... FROM` with comma joins or `[INNER] JOIN
+... ON`, then `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY ... [NULLS FIRST|LAST]`
+and `LIMIT`. Expressions cover arithmetic, comparisons, `AND`/`OR`/`NOT`,
+`BETWEEN`, `IN`, `LIKE`, `IS [NOT] NULL`, `CASE`, `CAST` and
+`SUM`/`COUNT`/`AVG`/`MIN`/`MAX`. `EXPLAIN` prints the plan instead of running it.
+
+Dot-commands: `.tables`, `.schema <t>`, `.engine row|rowtuned|vector`,
+`.batch <n>`, `.timer on|off`, `.load tpch <dir>`, `.help`, `.quit`. When the
+vector engine has no kernel for an expression, the prompt runs the query on
+`rowtuned` and says so.
+
 ## Testing
 
 ```
-mvn test                                  # all 2,094 tests, about 30 seconds
+mvn test                                  # all 2,328 tests, about 30 seconds
 mvn test -Dtest=EquivalenceMatrixTest     # 21 queries x 81 configs vs DuckDB
 mvn test -Dtest='*OracleTest'             # semantics pinned to DuckDB
 mvn test -Dtest='Tpch*Test'               # TPC-H Q1, Q3, Q6, Q12, Q14 at SF0.01
+mvn test -Dtest='Lexer*,*Parser*,Binder*,Sql*,Repl*'  # the SQL frontend
 ./demo.sh 1                               # every query at SF1 vs DuckDB
 ```
 
@@ -196,6 +235,10 @@ src/main/java/columnar/
   expr/       expression tree, row evaluator, vectorized kernels
   plan/       logical plans
   exec/       row/ vec/ agg/ sort/
+  sql/        lexer, parser, AST, binder
+  catalog/    named tables
+  cli/        SQL prompt, result and plan printers
+  tpch/       TPC-H schemas and loader
 src/test/java/columnar/differential/
               DuckDB oracle, result comparator, equivalence matrix
 ```
