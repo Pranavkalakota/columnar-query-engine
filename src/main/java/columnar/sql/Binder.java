@@ -1,6 +1,7 @@
 package columnar.sql;
 
 import columnar.catalog.Catalog;
+import columnar.exec.agg.Aggregate;
 import columnar.expr.BinaryOp;
 import columnar.expr.Expr;
 import columnar.plan.Plan;
@@ -11,6 +12,7 @@ import columnar.types.Field;
 import columnar.types.Schema;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -35,6 +37,7 @@ public final class Binder {
     private final Catalog catalog;
     private final List<Source> sources = new ArrayList<>();
     private final Map<String, Integer> sourceOf = new HashMap<>();
+    private final Map<Ast.Call, String> aggregateNames = new IdentityHashMap<>();
     private String clause = "WHERE";
 
     private Binder(Catalog catalog) {
@@ -53,7 +56,25 @@ public final class Binder {
         addSources(select);
         Plan plan = joinAll(select);
         List<Ast.SelectItem> items = expandStars(select.items());
-        return new Bound(finish(plan, select, items, node -> null), select.explain());
+        boolean aggregated = !select.groupBy().isEmpty() || select.having() != null
+                || items.stream().anyMatch(i -> ExprTranslator.hasAggregate(i.expr()))
+                || select.orderBy().stream().anyMatch(o -> ExprTranslator.hasAggregate(o.expr()));
+        ExprTranslator.Rewrite scope = node -> null;
+        if (aggregated) {
+            Aggregated agg = aggregate(plan, select, items);
+            plan = agg.plan();
+            scope = agg.scope();
+            if (select.having() != null) {
+                clause = "HAVING";
+                Expr having = translate(select.having(), plan.schema(), scope);
+                requireBoolean(having, plan.schema(), select.having());
+                plan = plan.filter(having);
+            }
+        }
+        return new Bound(finish(plan, select, items, scope), select.explain());
+    }
+
+    private record Aggregated(Plan plan, ExprTranslator.Rewrite scope) {
     }
 
     // ---- FROM and joins
@@ -266,7 +287,7 @@ public final class Binder {
     }
 
 
-    // ---- expressions
+    // ---- expressions and grouping
 
     private Expr translate(Node node, Schema schema, ExprTranslator.Rewrite rewrite) {
         return new ExprTranslator(schema, this::resolve, clause, rewrite).translate(node);
@@ -277,6 +298,135 @@ public final class Binder {
         if (type != DataType.BOOLEAN) {
             throw SqlException.at(node.pos(), clause + " needs a boolean condition, got " + type);
         }
+    }
+
+    private Aggregated aggregate(Plan input, Ast.Select select, List<Ast.SelectItem> items) {
+        Schema in = input.schema();
+        clause = "GROUP BY";
+        List<Expr> keyExprs = new ArrayList<>();
+        List<String> keyNames = new ArrayList<>();
+        for (Node g : select.groupBy()) {
+            Node target = groupTarget(g, items);
+            if (ExprTranslator.hasAggregate(target)) {
+                throw SqlException.at(g.pos(), "aggregate functions are not allowed in GROUP BY");
+            }
+            Expr key = translate(target, in, n -> null);
+            if (!keyExprs.contains(key)) {
+                keyExprs.add(key);
+                keyNames.add(key instanceof Expr.ColumnRef c ? c.name() : "#key" + keyNames.size());
+            }
+        }
+        Plan plan = input;
+        if (keyExprs.stream().anyMatch(e -> !(e instanceof Expr.ColumnRef))) {
+            List<String> names = new ArrayList<>(in.names());
+            List<Expr> exprs = new ArrayList<>(in.names().stream().<Expr>map(Expr::col).toList());
+            for (int k = 0; k < keyExprs.size(); k++) {
+                if (!(keyExprs.get(k) instanceof Expr.ColumnRef)) {
+                    names.add(keyNames.get(k));
+                    exprs.add(keyExprs.get(k));
+                }
+            }
+            plan = plan.project(names, exprs);
+        }
+        List<Ast.Call> calls = new ArrayList<>();
+        items.forEach(i -> ExprTranslator.aggregateCalls(i.expr(), calls));
+        if (select.having() != null) {
+            ExprTranslator.aggregateCalls(select.having(), calls);
+        }
+        select.orderBy().forEach(o -> ExprTranslator.aggregateCalls(o.expr(), calls));
+        List<Aggregate> aggregates = new ArrayList<>();
+        for (Ast.Call call : calls) {
+            Aggregate built = aggregateOf(call, in, "#agg" + aggregates.size());
+            Aggregate same = aggregates.stream().filter(a -> a.function() == built.function()
+                    && java.util.Objects.equals(a.input(), built.input())).findFirst().orElse(null);
+            if (same == null) {
+                aggregates.add(built);
+            }
+            aggregateNames.put(call, same == null ? built.name() : same.name());
+        }
+        if (aggregates.isEmpty()) {
+            aggregates.add(Aggregate.countStar("#count"));
+        }
+        plan = plan.aggregate(keyNames, aggregates);
+        ExprTranslator.Rewrite scope = node -> {
+            if (node instanceof Ast.Call c && aggregateNames.containsKey(c)) {
+                return Expr.col(aggregateNames.get(c));
+            }
+            if (node instanceof Ast.Literal || ExprTranslator.hasAggregate(node)) {
+                return null;
+            }
+            int k = keyExprs.indexOf(translate(node, in, n -> null));
+            if (k >= 0) {
+                return Expr.col(keyNames.get(k));
+            }
+            if (node instanceof Ast.Column c) {
+                throw SqlException.at(c.pos(), "column '" + c.name() + "' must appear in GROUP BY or in an aggregate function");
+            }
+            return null;
+        };
+        return new Aggregated(plan, scope);
+    }
+
+    private Aggregate aggregateOf(Ast.Call call, Schema in, String name) {
+        if (call.distinct()) {
+            throw SqlException.at(call.pos(), call.name() + "(DISTINCT ...) is not supported");
+        }
+        if (call.args().size() == 1 && call.args().get(0) instanceof Ast.Star star) {
+            if (!call.name().equals("COUNT") || star.table() != null) {
+                throw SqlException.at(star.pos(), "* is only allowed in COUNT(*)");
+            }
+            return Aggregate.countStar(name);
+        }
+        if (call.args().size() != 1) {
+            throw SqlException.at(call.pos(), call.name() + " takes one argument, got " + call.args().size());
+        }
+        if (ExprTranslator.hasAggregate(call.args().get(0))) {
+            throw SqlException.at(call.args().get(0).pos(), "aggregate functions cannot be nested");
+        }
+        String outer = clause;
+        clause = call.name() + "()";
+        Expr input = translate(call.args().get(0), in, n -> null);
+        clause = outer;
+        Aggregate aggregate = switch (call.name()) {
+            case "SUM" -> Aggregate.sum(input, name);
+            case "COUNT" -> Aggregate.count(input, name);
+            case "AVG" -> Aggregate.avg(input, name);
+            case "MIN" -> Aggregate.min(input, name);
+            default -> Aggregate.max(input, name);
+        };
+        try {
+            aggregate.resultType(in);
+        } catch (IllegalArgumentException e) {
+            throw SqlException.at(call.pos(), "type mismatch: " + e.getMessage());
+        }
+        return aggregate;
+    }
+
+    /** GROUP BY may name a select item by position or alias. */
+    private Node groupTarget(Node g, List<Ast.SelectItem> items) {
+        if (g instanceof Ast.Literal l && l.kind() == Ast.LiteralKind.INTEGER) {
+            return items.get(position(l, items.size(), "GROUP BY")).expr();
+        }
+        if (g instanceof Ast.Column c && c.table() == null && !hasColumn(c.name())) {
+            for (Ast.SelectItem item : items) {
+                if (c.name().equalsIgnoreCase(item.alias())) {
+                    return item.expr();
+                }
+            }
+        }
+        return g;
+    }
+
+    private boolean hasColumn(String name) {
+        return sources.stream().anyMatch(s -> s.table().schema().names().stream().anyMatch(name::equalsIgnoreCase));
+    }
+
+    private static int position(Ast.Literal l, int size, String where) {
+        long k = (Long) l.value();
+        if (k < 1 || k > size) {
+            throw SqlException.at(l.pos(), where + " position " + k + " is not in the select list");
+        }
+        return (int) k - 1;
     }
 
     /** Projects the select list, then applies LIMIT. */

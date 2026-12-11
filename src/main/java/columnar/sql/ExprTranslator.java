@@ -36,6 +36,48 @@ final class ExprTranslator {
         this.rewrite = rewrite;
     }
 
+    static boolean hasAggregate(Node node) {
+        return node instanceof Ast.Call c && AGGREGATES.contains(c.name())
+                || children(node).stream().anyMatch(ExprTranslator::hasAggregate);
+    }
+
+    /** The outermost aggregate calls in a node. */
+    static void aggregateCalls(Node node, List<Ast.Call> out) {
+        if (node instanceof Ast.Call c && AGGREGATES.contains(c.name())) {
+            out.add(c);
+        } else {
+            children(node).forEach(child -> aggregateCalls(child, out));
+        }
+    }
+
+    private static List<Node> children(Node node) {
+        List<Node> out = new ArrayList<>();
+        switch (node) {
+            case Ast.Call c -> out.addAll(c.args());
+            case Ast.Negate n -> out.add(n.input());
+            case Ast.Not n -> out.add(n.input());
+            case Ast.Binary b -> out.addAll(List.of(b.left(), b.right()));
+            case Ast.IsNull i -> out.add(i.input());
+            case Ast.Between b -> out.addAll(List.of(b.input(), b.low(), b.high()));
+            case Ast.In i -> {
+                out.add(i.input());
+                out.addAll(i.values());
+            }
+            case Ast.Like l -> out.addAll(List.of(l.input(), l.pattern()));
+            case Ast.Case c -> {
+                c.whens().forEach(w -> out.addAll(List.of(w.condition(), w.value())));
+                if (c.otherwise() != null) {
+                    out.add(c.otherwise());
+                }
+            }
+            case Ast.Cast c -> out.add(c.input());
+            case Ast.Column c -> { }
+            case Ast.Star s -> { }
+            case Ast.Literal l -> { }
+        }
+        return out;
+    }
+
     Expr translate(Node node) {
         Expr rewritten = rewrite.rewrite(node);
         if (rewritten != null) {
