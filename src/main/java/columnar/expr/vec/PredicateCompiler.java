@@ -79,6 +79,9 @@ public final class PredicateCompiler {
             right = swap;
             op = mirror(op);
         }
+        if (left instanceof Expr.ColumnRef a && right instanceof Expr.ColumnRef b) {
+            return MatchKernels.columns(schema.requireIndexOf(a.name()), schema.requireIndexOf(b.name()), op, schema);
+        }
         if (!(left instanceof Expr.ColumnRef ref) || !(right instanceof Expr.Literal literal)) {
             throw new UnsupportedOperationException("expected column against literal: " + expr);
         }

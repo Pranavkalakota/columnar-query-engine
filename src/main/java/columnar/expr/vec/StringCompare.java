@@ -13,8 +13,11 @@ public final class StringCompare {
     private StringCompare() {
     }
 
-    /** Only equality has a kernel for strings. */
+    /** Only = and <> have kernels for strings. */
     static BatchPredicate equalTo(int index, BinaryOp op, String constant) {
+        if (op == BinaryOp.NOT_EQUAL) {
+            return new NotEquals(index, constant.getBytes(UTF_8));
+        }
         if (op != BinaryOp.EQUAL) {
             throw new UnsupportedOperationException("no kernel for VARCHAR " + op);
         }
@@ -69,5 +72,32 @@ public final class StringCompare {
         }
     }
 
+    /** NULL is neither equal nor unequal, so it never passes. */
+    private record NotEquals(int index, byte[] constant) implements BatchPredicate {
 
+        @Override
+        public int selectAll(VectorBatch batch, int n, int[] out) {
+            return select(batch, null, n, out);
+        }
+
+        @Override
+        public int selectFrom(VectorBatch batch, int[] sel, int n, int[] out) {
+            return select(batch, sel, n, out);
+        }
+
+        private int select(VectorBatch batch, int[] sel, int n, int[] out) {
+            StringVector v = (StringVector) batch.column(index);
+            byte[] data = v.data();
+            int[] offsets = v.offsets();
+            boolean checkNulls = v.mayHaveNulls();
+            int k = 0;
+            for (int i = 0; i < n; i++) {
+                int r = sel == null ? i : sel[i];
+                if (!equalAt(data, offsets, r, constant) && !(checkNulls && v.isNull(r))) {
+                    out[k++] = r;
+                }
+            }
+            return k;
+        }
+    }
 }

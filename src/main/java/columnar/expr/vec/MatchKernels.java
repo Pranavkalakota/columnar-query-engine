@@ -2,8 +2,10 @@ package columnar.expr.vec;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import columnar.expr.BinaryOp;
 import columnar.expr.Expr;
 import columnar.expr.LikePattern;
+import columnar.types.DataType;
 import columnar.types.Schema;
 import columnar.vector.IntVector;
 import columnar.vector.StringVector;
@@ -44,6 +46,18 @@ final class MatchKernels {
 
     static BatchPredicate like(Expr.Like like, boolean negated, Schema schema) {
         return new Like(column(like.input(), schema), new LikePattern(like.pattern()), negated);
+    }
+
+    /** Two int or date columns of the same type. */
+    static BatchPredicate columns(int left, int right, BinaryOp op, Schema schema) {
+        DataType type = schema.type(left);
+        if (type != schema.type(right) || (type != DataType.INT32 && type != DataType.DATE)) {
+            throw new UnsupportedOperationException("no kernel comparing " + type + " with " + schema.type(right));
+        }
+        return new IntColumns(left, right,
+                op == BinaryOp.LESS || op == BinaryOp.LESS_OR_EQUAL || op == BinaryOp.NOT_EQUAL,
+                op == BinaryOp.EQUAL || op == BinaryOp.LESS_OR_EQUAL || op == BinaryOp.GREATER_OR_EQUAL,
+                op == BinaryOp.GREATER || op == BinaryOp.GREATER_OR_EQUAL || op == BinaryOp.NOT_EQUAL);
     }
 
     private static int column(Expr input, Schema schema) {
@@ -165,5 +179,38 @@ final class MatchKernels {
         }
     }
 
+    /** Which signs of left minus right pass. */
+    private static final class IntColumns extends Kernel {
+        private final int left;
+        private final int right;
+        private final boolean less;
+        private final boolean equal;
+        private final boolean greater;
 
+        IntColumns(int left, int right, boolean less, boolean equal, boolean greater) {
+            this.left = left;
+            this.right = right;
+            this.less = less;
+            this.equal = equal;
+            this.greater = greater;
+        }
+
+        @Override
+        int select(VectorBatch batch, int[] sel, int n, int[] out) {
+            IntVector a = (IntVector) batch.column(left);
+            IntVector b = (IntVector) batch.column(right);
+            int[] x = a.values();
+            int[] y = b.values();
+            boolean checkNulls = a.mayHaveNulls() || b.mayHaveNulls();
+            int k = 0;
+            for (int i = 0; i < n; i++) {
+                int r = sel == null ? i : sel[i];
+                boolean pass = x[r] < y[r] ? less : x[r] == y[r] ? equal : greater;
+                if (pass && !(checkNulls && (a.isNull(r) || b.isNull(r)))) {
+                    out[k++] = r;
+                }
+            }
+            return k;
+        }
+    }
 }
