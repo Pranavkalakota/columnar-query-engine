@@ -15,6 +15,7 @@ public final class RowEvaluator {
     private final DataType type;
     private final Map<Expr, DataType> nodeTypes = new IdentityHashMap<>();
     private final Map<Expr, Column> columns = new IdentityHashMap<>();
+    private final Map<Expr, LikePattern> patterns = new IdentityHashMap<>();
 
     public RowEvaluator(Expr expr, Schema schema) {
         this.expr = expr;
@@ -39,6 +40,20 @@ public final class RowEvaluator {
             }
             case Expr.Unary u -> resolve(u.input(), schema);
             case Expr.Literal ignored -> { }
+            case Expr.Case c -> {
+                for (Expr.When when : c.whens()) {
+                    resolve(when.condition(), schema);
+                    resolve(when.value(), schema);
+                }
+                if (c.otherwise() != null) {
+                    resolve(c.otherwise(), schema);
+                }
+            }
+            case Expr.In in -> resolve(in.input(), schema);
+            case Expr.Like like -> {
+                resolve(like.input(), schema);
+                patterns.put(like, new LikePattern(like.pattern()));
+            }
         }
     }
 
@@ -53,7 +68,50 @@ public final class RowEvaluator {
             case Expr.ColumnRef c -> read(columns.get(c), row);
             case Expr.Binary b -> evalBinary(b, row);
             case Expr.Unary u -> evalUnary(u, row);
+            case Expr.Case c -> evalCase(c, row);
+            case Expr.In in -> evalIn(in, row);
+            case Expr.Like like -> {
+                Object value = eval(like.input(), row);
+                yield value == null ? null : patterns.get(like).matches((String) value);
+            }
         };
+    }
+
+    /** A NULL condition falls through, like FALSE. */
+    private Object evalCase(Expr.Case c, Row row) {
+        for (Expr.When when : c.whens()) {
+            if (Boolean.TRUE.equals(eval(when.condition(), row))) {
+                return widened(eval(when.value(), row), nodeTypes.get(c));
+            }
+        }
+        return c.otherwise() == null ? null : widened(eval(c.otherwise(), row), nodeTypes.get(c));
+    }
+
+    /** Every branch yields the CASE's own type. */
+    private static Object widened(Object value, DataType type) {
+        return switch (value) {
+            case Integer i when type == DataType.INT64 -> (long) i;
+            case Integer i when type == DataType.DOUBLE -> (double) i;
+            case Long l when type == DataType.DOUBLE -> (double) l;
+            case null, default -> value;
+        };
+    }
+
+    /** A miss with NULL in the list is NULL. */
+    private Object evalIn(Expr.In in, Row row) {
+        Object value = eval(in.input(), row);
+        if (value == null) {
+            return null;
+        }
+        boolean sawNull = false;
+        for (Expr.Literal candidate : in.values()) {
+            if (candidate.value() == null) {
+                sawNull = true;
+            } else if (Ordering.compareValues(value, candidate.value()) == 0) {
+                return true;
+            }
+        }
+        return sawNull ? null : false;
     }
 
     /** NOT NULL is NULL; negation never wraps past the range. */
