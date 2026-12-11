@@ -7,6 +7,10 @@ import columnar.sql.Ast.Node;
 import columnar.sql.Ast.Pos;
 import columnar.types.DataType;
 import columnar.types.Schema;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -54,10 +58,16 @@ final class ExprTranslator {
                         new Ast.Binary(BinaryOp.LESS_OR_EQUAL, b.input(), b.high(), b.pos()), b.pos());
                 yield translate(b.negated() ? new Ast.Not(both, b.pos()) : both);
             }
-            case Ast.In i -> throw SqlException.at(i.pos(), "IN is not supported");
-            case Ast.Like l -> throw SqlException.at(l.pos(), "LIKE is not supported");
-            case Ast.Case c -> throw SqlException.at(c.pos(), "CASE is not supported");
-            case Ast.Cast c -> throw SqlException.at(c.pos(), "CAST is not supported");
+            case Ast.In i -> in(i);
+            case Ast.Like l -> {
+                if (!(l.pattern() instanceof Ast.Literal p) || p.kind() != LiteralKind.STRING) {
+                    throw SqlException.at(l.pattern().pos(), "LIKE needs a constant string pattern");
+                }
+                Expr like = typedOrNull(l.input(), DataType.VARCHAR).like((String) p.value());
+                yield l.negated() ? Expr.not(like) : like;
+            }
+            case Ast.Case c -> caseExpr(c);
+            case Ast.Cast c -> cast(c);
             case Ast.Call c -> throw SqlException.at(c.pos(), AGGREGATES.contains(c.name())
                     ? "aggregate function " + c.name() + " is not allowed in " + clause
                     : "unknown function " + c.name());
@@ -120,7 +130,131 @@ final class ExprTranslator {
         if (right == null) {
             right = Expr.nul(b.op().isLogical() ? fallback : type(left));
         }
+        if (b.op().isComparison()) {
+            left = dateFromString(left, right);
+            right = dateFromString(right, left);
+        }
+        if (b.op() == BinaryOp.OR) {
+            Expr merged = mergeEqualities(left, right);
+            if (merged != null) {
+                return merged;
+            }
+        }
         return left.binary(b.op(), right);
     }
 
+    /** A string constant compared with a date is a date, as in DuckDB. */
+    private Expr dateFromString(Expr side, Expr other) {
+        if (side instanceof Expr.Literal l && l.type() == DataType.VARCHAR && l.value() != null
+                && type(other) == DataType.DATE) {
+            Expr date = castConstant(l.value(), DataType.VARCHAR, DataType.DATE);
+            return date == null ? side : date;
+        }
+        return side;
+    }
+
+    /** {@code x = a OR x = b} becomes {@code x IN (a, b)}, as DuckDB does. */
+    private static Expr mergeEqualities(Expr left, Expr right) {
+        Expr.In l = asIn(left);
+        Expr.In r = asIn(right);
+        if (l == null || r == null || !l.input().equals(r.input())) {
+            return null;
+        }
+        List<Expr.Literal> values = new ArrayList<>(l.values());
+        values.addAll(r.values());
+        return new Expr.In(l.input(), values);
+    }
+
+    private static Expr.In asIn(Expr e) {
+        if (e instanceof Expr.In in) {
+            return in;
+        }
+        if (e instanceof Expr.Binary b && b.op() == BinaryOp.EQUAL) {
+            if (b.right() instanceof Expr.Literal lit && !(b.left() instanceof Expr.Literal)) {
+                return new Expr.In(b.left(), List.of(lit));
+            }
+            if (b.left() instanceof Expr.Literal lit && !(b.right() instanceof Expr.Literal)) {
+                return new Expr.In(b.right(), List.of(lit));
+            }
+        }
+        return null;
+    }
+
+    private Expr in(Ast.In i) {
+        Expr input = typedOrNull(i.input(), DataType.INT32);
+        List<Expr.Literal> values = new ArrayList<>();
+        for (Node value : i.values()) {
+            Expr translated = isNull(value) ? Expr.nul(type(input)) : translate(value);
+            if (!(translated instanceof Expr.Literal literal)) {
+                throw SqlException.at(value.pos(), "IN needs a list of constants");
+            }
+            values.add(literal);
+        }
+        Expr in = input.in(values.toArray(Expr.Literal[]::new));
+        return i.negated() ? Expr.not(in) : in;
+    }
+
+    private Expr caseExpr(Ast.Case c) {
+        DataType type = null;
+        for (Ast.When w : c.whens()) {
+            if (!isNull(w.value()) && type == null) {
+                type = type(translate(w.value()));
+            }
+        }
+        if (type == null && c.otherwise() != null && !isNull(c.otherwise())) {
+            type = type(translate(c.otherwise()));
+        }
+        DataType valueType = type == null ? DataType.INT32 : type;
+        List<Expr.When> whens = new ArrayList<>();
+        for (Ast.When w : c.whens()) {
+            whens.add(Expr.when(typedOrNull(w.condition(), DataType.BOOLEAN), typedOrNull(w.value(), valueType)));
+        }
+        return Expr.cases(whens, c.otherwise() == null ? null : typedOrNull(c.otherwise(), valueType));
+    }
+
+    /** Casts constants; a column cast is refused unless it is a no-op. */
+    private Expr cast(Ast.Cast c) {
+        DataType target = switch (c.type()) {
+            case "INTEGER", "INT", "INT4", "SIGNED" -> DataType.INT32;
+            case "BIGINT", "INT8", "LONG" -> DataType.INT64;
+            case "DOUBLE", "FLOAT8" -> DataType.DOUBLE;
+            case "VARCHAR", "TEXT", "STRING" -> DataType.VARCHAR;
+            case "DATE" -> DataType.DATE;
+            case "BOOLEAN", "BOOL" -> DataType.BOOLEAN;
+            default -> throw SqlException.at(c.pos(), "unknown type " + c.type());
+        };
+        if (isNull(c.input())) {
+            return Expr.nul(target);
+        }
+        Expr input = translate(c.input());
+        DataType from = type(input);
+        if (from == target) {
+            return input;
+        }
+        if (input instanceof Expr.Literal l) {
+            Expr folded = castConstant(l.value(), from, target);
+            if (folded != null) {
+                return folded;
+            }
+        }
+        throw SqlException.at(c.pos(), "cannot CAST " + from + " to " + target + " here; only constants convert");
+    }
+
+    private static Expr castConstant(Object value, DataType from, DataType target) {
+        try {
+            return switch (target) {
+                case DATE -> from == DataType.VARCHAR ? Expr.date(LocalDate.parse(((String) value).trim()).toString())
+                        : null;
+                case DOUBLE -> from.isNumeric() ? Expr.lit(((Number) value).doubleValue())
+                        : from == DataType.VARCHAR ? Expr.lit(Double.parseDouble(((String) value).trim())) : null;
+                case INT32 -> from == DataType.INT64 && (long) value == (int) (long) value
+                        ? new Expr.Literal((int) (long) value, DataType.INT32) : null;
+                case INT64 -> from == DataType.INT32 ? Expr.lit(((Number) value).longValue())
+                        : from == DataType.VARCHAR ? Expr.lit(Long.parseLong(((String) value).trim())) : null;
+                default -> null;
+            };
+        } catch (NumberFormatException | DateTimeParseException e) {
+            return null;
+        }
+    }
 }
