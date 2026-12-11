@@ -12,6 +12,7 @@ import columnar.types.DataType;
 import columnar.types.Field;
 import columnar.types.Schema;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
@@ -133,6 +134,7 @@ public final class Binder {
         }
         Schema combined = Schema.of(all);
         List<Conjunct> pending = new ArrayList<>();
+        List<Expr> pushed = new ArrayList<>(Collections.nCopies(sources.size(), (Expr) null));
         for (Node node : nodes) {
             Expr expr = translate(node, combined, n -> null);
             requireBoolean(expr, combined, node);
@@ -140,9 +142,14 @@ public final class Binder {
             columns(expr, read);
             if (read.size() == 1) {
                 int only = read.iterator().next();
-                plans.set(only, plans.get(only).filter(expr));
+                pushed.set(only, pushed.get(only) == null ? expr : pushed.get(only).binary(BinaryOp.AND, expr));
             } else {
                 pending.add(new Conjunct(node, expr, read));
+            }
+        }
+        for (int i = 0; i < plans.size(); i++) {
+            if (pushed.get(i) != null) {
+                plans.set(i, plans.get(i).filter(pushed.get(i)));
             }
         }
         Set<Integer> joined = new LinkedHashSet<>(List.of(0));
@@ -150,10 +157,11 @@ public final class Binder {
         while (joined.size() < sources.size()) {
             plan = joinNext(plan, plans, joined, pending);
         }
+        Expr rest = null;
         for (Conjunct c : pending) {
-            plan = plan.filter(c.expr());
+            rest = rest == null ? c.expr() : rest.binary(BinaryOp.AND, c.expr());
         }
-        return plan;
+        return rest == null ? plan : plan.filter(rest);
     }
 
     private Plan joinNext(Plan plan, List<Plan> plans, Set<Integer> joined, List<Conjunct> pending) {

@@ -1,5 +1,6 @@
 package columnar;
 
+import columnar.catalog.Catalog;
 import columnar.exec.row.BoxedRowScan;
 import columnar.exec.row.Row;
 import columnar.exec.row.RowAggregate;
@@ -27,6 +28,7 @@ import columnar.exec.vec.VectorSort;
 import columnar.exec.vec.VectorTopN;
 import columnar.expr.Expr;
 import columnar.plan.Plan;
+import columnar.sql.Binder;
 import columnar.storage.InMemoryTable;
 import columnar.vector.VectorBatch;
 import java.util.ArrayList;
@@ -39,6 +41,11 @@ import java.util.Map;
 public final class Engine {
 
     private final Map<InMemoryTable, Map<Integer, InMemoryTable>> cuts = new IdentityHashMap<>();
+
+    /** Binds SQL against the catalog, then runs it. */
+    public QueryResult execute(String sql, Catalog catalog, ExecConfig config) {
+        return execute(Binder.bind(sql, catalog).plan(), config);
+    }
 
     public QueryResult execute(Plan plan, ExecConfig config) {
         return config.engine() == EngineKind.VECTOR

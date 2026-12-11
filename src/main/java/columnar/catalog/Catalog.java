@@ -25,6 +25,16 @@ public final class Catalog {
         return tables.get(name.toLowerCase(Locale.ROOT));
     }
 
+    /** The name a table was registered under, or null. */
+    public String nameOf(InMemoryTable table) {
+        for (Map.Entry<String, InMemoryTable> e : tables.entrySet()) {
+            if (e.getValue() == table) {
+                return names.get(e.getKey());
+            }
+        }
+        return null;
+    }
+
     public List<String> names() {
         return List.copyOf(names.values());
     }

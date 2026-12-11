@@ -118,6 +118,9 @@ public sealed interface Expr {
 
         @Override
         public String toString() {
+            if (value != null && type == DataType.DATE) {
+                return "DATE '" + LocalDate.ofEpochDay((Integer) value) + "'";
+            }
             return value == null ? "NULL" : String.valueOf(value);
         }
     }
