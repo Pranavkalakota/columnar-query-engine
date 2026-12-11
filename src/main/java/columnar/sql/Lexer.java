@@ -42,7 +42,7 @@ public final class Lexer {
 
     private void run() {
         while (true) {
-            skipSpace();
+            skipSpaceAndComments();
             if (pos >= sql.length()) {
                 tokens.add(new Token(TokenType.EOF, "", line, column));
                 return;
@@ -54,16 +54,37 @@ public final class Lexer {
                 word(startLine, startColumn);
             } else if (isDigit(c) || (c == '.' && pos + 1 < sql.length() && isDigit(sql.charAt(pos + 1)))) {
                 number(startLine, startColumn);
+            } else if (c == '\'') {
+                quoted('\'', TokenType.STRING, startLine, startColumn);
+            } else if (c == '"') {
+                quoted('"', TokenType.QUOTED_IDENTIFIER, startLine, startColumn);
             } else {
                 symbol(c, startLine, startColumn);
             }
         }
     }
 
-    private void skipSpace() {
+    private void skipSpaceAndComments() {
         while (pos < sql.length()) {
             char c = sql.charAt(pos);
             if (Character.isWhitespace(c)) {
+                advance();
+            } else if (sql.startsWith("--", pos)) {
+                while (pos < sql.length() && sql.charAt(pos) != '\n') {
+                    advance();
+                }
+            } else if (sql.startsWith("/*", pos)) {
+                int startLine = line;
+                int startColumn = column;
+                advance();
+                advance();
+                while (!sql.startsWith("*/", pos)) {
+                    if (pos >= sql.length()) {
+                        throw new SqlException("unterminated comment", startLine, startColumn);
+                    }
+                    advance();
+                }
+                advance();
                 advance();
             } else {
                 return;
@@ -131,6 +152,32 @@ public final class Lexer {
 
     private static boolean isDigit(int c) {
         return c >= '0' && c <= '9';
+    }
+
+    /** A doubled quote stands for one quote. */
+    private void quoted(char quote, TokenType type, int startLine, int startColumn) {
+        StringBuilder text = new StringBuilder();
+        advance();
+        while (true) {
+            if (pos >= sql.length()) {
+                String what = type == TokenType.STRING ? "string" : "quoted identifier";
+                throw new SqlException("unterminated " + what, startLine, startColumn);
+            }
+            int c = sql.codePointAt(pos);
+            advance();
+            if (c == quote) {
+                if (pos < sql.length() && sql.charAt(pos) == quote) {
+                    advance();
+                } else {
+                    break;
+                }
+            }
+            text.appendCodePoint(c);
+        }
+        if (type == TokenType.QUOTED_IDENTIFIER && text.isEmpty()) {
+            throw new SqlException("empty quoted identifier", startLine, startColumn);
+        }
+        tokens.add(new Token(type, text.toString(), startLine, startColumn));
     }
 
     /** The longest operator wins, so "<=" is never "<" then "=". */
