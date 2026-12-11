@@ -32,4 +32,11 @@ public final class TpchSchemas {
             Field.of("l_shipdate", DataType.DATE), Field.of("l_commitdate", DataType.DATE),
             Field.of("l_receiptdate", DataType.DATE), Field.of("l_shipinstruct", DataType.VARCHAR),
             Field.of("l_shipmode", DataType.VARCHAR), Field.of("l_comment", DataType.VARCHAR));
+
+    public static final Schema PART = Schema.of(
+            Field.of("p_partkey", DataType.INT64), Field.of("p_name", DataType.VARCHAR),
+            Field.of("p_mfgr", DataType.VARCHAR), Field.of("p_brand", DataType.VARCHAR),
+            Field.of("p_type", DataType.VARCHAR), Field.of("p_size", DataType.INT32),
+            Field.of("p_container", DataType.VARCHAR), Field.of("p_retailprice", DataType.DOUBLE),
+            Field.of("p_comment", DataType.VARCHAR));
 }

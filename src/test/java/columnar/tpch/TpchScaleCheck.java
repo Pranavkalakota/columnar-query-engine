@@ -51,9 +51,10 @@ public final class TpchScaleCheck {
         InMemoryTable customer = load(data, "customer", TpchSchemas.CUSTOMER);
         InMemoryTable orders = load(data, "orders", TpchSchemas.ORDERS);
         InMemoryTable lineitem = load(data, "lineitem", TpchSchemas.LINEITEM);
+        InMemoryTable part = load(data, "part", TpchSchemas.PART);
         double loadSeconds = (System.nanoTime() - start) / 1e9;
         long heapTables = usedHeap() - heapBefore;
-        System.out.printf("%s: lineitem %,d rows; three tables loaded in %.1f s, %,d MB of heap (max %,d MB)%n",
+        System.out.printf("%s: lineitem %,d rows; four tables loaded in %.1f s, %,d MB of heap (max %,d MB)%n",
                 data, lineitem.rowCount(), loadSeconds, heapTables >> 20, Runtime.getRuntime().maxMemory() >> 20);
 
         Map<String, Plan> plans = new LinkedHashMap<>();
@@ -66,11 +67,15 @@ public final class TpchScaleCheck {
         sql.put("Q3 every group", TpchPlans.Q3_GROUPED_SQL);
         plans.put("Q6", TpchPlans.q6(lineitem));
         sql.put("Q6", TpchPlans.Q6_SQL);
+        plans.put("Q12", TpchPlans.q12(orders, lineitem));
+        sql.put("Q12", TpchPlans.Q12_SQL);
+        plans.put("Q14", TpchPlans.q14(lineitem, part));
+        sql.put("Q14", TpchPlans.Q14_SQL);
 
         Engine engine = new Engine();
         int failures = 0;
         try (DuckDbOracle oracle = DuckDbOracle.inMemory()) {
-            for (String table : new String[] {"customer", "orders", "lineitem"}) {
+            for (String table : new String[] {"customer", "orders", "lineitem", "part"}) {
                 oracle.registerParquet(table, data.resolve(table + ".parquet"));
             }
             for (String name : plans.keySet()) {

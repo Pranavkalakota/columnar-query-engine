@@ -47,6 +47,29 @@ public final class TpchPlans {
 
     public static final String Q3_SQL = Q3_GROUPED_SQL + "ORDER BY revenue DESC, o_orderdate\nLIMIT 10\n";
 
+    public static final String Q12_SQL = """
+            SELECT l_shipmode,
+                   sum(CASE WHEN o_orderpriority = '1-URGENT' OR o_orderpriority = '2-HIGH'
+                            THEN 1 ELSE 0 END) AS high_line_count,
+                   sum(CASE WHEN o_orderpriority <> '1-URGENT' AND o_orderpriority <> '2-HIGH'
+                            THEN 1 ELSE 0 END) AS low_line_count
+            FROM orders, lineitem
+            WHERE o_orderkey = l_orderkey AND l_shipmode IN ('MAIL', 'SHIP')
+              AND l_commitdate < l_receiptdate AND l_shipdate < l_commitdate
+              AND l_receiptdate >= DATE '1994-01-01' AND l_receiptdate < DATE '1995-01-01'
+            GROUP BY l_shipmode
+            ORDER BY l_shipmode
+            """;
+
+    public static final String Q14_SQL = """
+            SELECT 100.00 * sum(CASE WHEN p_type LIKE 'PROMO%'
+                                     THEN l_extendedprice * (1 - l_discount) ELSE 0 END)
+                   / sum(l_extendedprice * (1 - l_discount)) AS promo_revenue
+            FROM lineitem, part
+            WHERE l_partkey = p_partkey
+              AND l_shipdate >= DATE '1995-09-01' AND l_shipdate < DATE '1995-10-01'
+            """;
+
     private static Expr col(String name) {
         return Expr.col(name);
     }
@@ -103,5 +126,41 @@ public final class TpchPlans {
                         List.of("l_orderkey"), List.of("o_orderkey"))
                 .aggregate(List.of("l_orderkey", "o_orderdate", "o_shippriority"),
                         List.of(Aggregate.sum(discounted(), "revenue")));
+    }
+
+    /** The first CASE's OR is written as IN; same result. */
+    public static Plan q12(InMemoryTable orders, InMemoryTable lineitem) {
+        Expr shipped = col("l_receiptdate").binary(BinaryOp.GREATER_OR_EQUAL, Expr.date("1994-01-01"))
+                .binary(BinaryOp.AND, col("l_receiptdate").binary(BinaryOp.LESS, Expr.date("1995-01-01")))
+                .binary(BinaryOp.AND, col("l_shipmode").in(Expr.lit("MAIL"), Expr.lit("SHIP")))
+                .binary(BinaryOp.AND, col("l_commitdate").binary(BinaryOp.LESS, col("l_receiptdate")))
+                .binary(BinaryOp.AND, col("l_shipdate").binary(BinaryOp.LESS, col("l_commitdate")));
+        Plan items = Plan.scan(lineitem, "l_orderkey", "l_shipmode", "l_shipdate", "l_commitdate", "l_receiptdate")
+                .filter(shipped);
+        Expr high = col("o_orderpriority").in(Expr.lit("1-URGENT"), Expr.lit("2-HIGH"));
+        Expr low = col("o_orderpriority").binary(BinaryOp.NOT_EQUAL, Expr.lit("1-URGENT"))
+                .binary(BinaryOp.AND, col("o_orderpriority").binary(BinaryOp.NOT_EQUAL, Expr.lit("2-HIGH")));
+        return Plan.scan(orders, "o_orderkey", "o_orderpriority")
+                .join(items, List.of("o_orderkey"), List.of("l_orderkey"))
+                .aggregate(List.of("l_shipmode"), List.of(
+                        Aggregate.sum(countIf(high), "high_line_count"),
+                        Aggregate.sum(countIf(low), "low_line_count")))
+                .sort(SortKey.asc("l_shipmode"));
+    }
+
+    public static Plan q14(InMemoryTable lineitem, InMemoryTable part) {
+        Plan items = Plan.scan(lineitem, "l_partkey", "l_extendedprice", "l_discount", "l_shipdate")
+                .filter(col("l_shipdate").binary(BinaryOp.GREATER_OR_EQUAL, Expr.date("1995-09-01"))
+                        .binary(BinaryOp.AND, col("l_shipdate").binary(BinaryOp.LESS, Expr.date("1995-10-01"))));
+        Expr promo = Expr.cases(List.of(Expr.when(col("p_type").like("PROMO%"), discounted())), Expr.lit(0L));
+        return Plan.scan(part, "p_partkey", "p_type")
+                .join(items, List.of("p_partkey"), List.of("l_partkey"))
+                .aggregate(List.of(), List.of(Aggregate.sum(promo, "promo"), Aggregate.sum(discounted(), "total")))
+                .project(List.of("promo_revenue"), List.of(Expr.lit(100.0)
+                        .binary(BinaryOp.MULTIPLY, col("promo")).binary(BinaryOp.DIVIDE, col("total"))));
+    }
+
+    private static Expr countIf(Expr condition) {
+        return Expr.cases(List.of(Expr.when(condition, Expr.lit(1L))), Expr.lit(0L));
     }
 }

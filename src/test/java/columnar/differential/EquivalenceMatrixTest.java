@@ -102,19 +102,22 @@ class EquivalenceMatrixTest {
     Stream<DynamicNode> tpchQueries() throws IOException {
         Path sf = dir.resolve("tpch");
         TpchData.generate(0.01, sf);
-        for (String table : List.of("customer", "orders", "lineitem")) {
+        for (String table : List.of("customer", "orders", "lineitem", "part")) {
             oracle.registerParquet(table, sf.resolve(table + ".parquet"));
         }
         InMemoryTable customer = tbl(sf, "customer", TpchSchemas.CUSTOMER);
         InMemoryTable orders = tbl(sf, "orders", TpchSchemas.ORDERS);
         InMemoryTable lineitem = tbl(sf, "lineitem", TpchSchemas.LINEITEM);
+        InMemoryTable part = tbl(sf, "part", TpchSchemas.PART);
         return matrix(List.of(
                 new Query("TPC-H Q1", TpchPlans.Q1_SQL, true, () -> TpchPlans.q1(lineitem)),
                 new Query("TPC-H Q3", TpchPlans.Q3_SQL, true,
                         () -> TpchPlans.q3(customer, orders, lineitem)),
                 new Query("TPC-H Q3 every group", TpchPlans.Q3_GROUPED_SQL, false,
                         () -> TpchPlans.q3Grouped(customer, orders, lineitem)),
-                new Query("TPC-H Q6", TpchPlans.Q6_SQL, true, () -> TpchPlans.q6(lineitem))));
+                new Query("TPC-H Q6", TpchPlans.Q6_SQL, true, () -> TpchPlans.q6(lineitem)),
+                new Query("TPC-H Q12", TpchPlans.Q12_SQL, true, () -> TpchPlans.q12(orders, lineitem)),
+                new Query("TPC-H Q14", TpchPlans.Q14_SQL, true, () -> TpchPlans.q14(lineitem, part))));
     }
 
     private static InMemoryTable tbl(Path sf, String table, Schema schema) throws IOException {
@@ -240,6 +243,31 @@ class EquivalenceMatrixTest {
                         "SELECT s_id, s_g, s_v FROM s ORDER BY s_g DESC, s_v, s_id", true,
                         () -> Plan.scan(s)
                                 .sort(SortKey.desc("s_g"), SortKey.asc("s_v"), SortKey.asc("s_id"))),
+                new Query("CASE, IN and LIKE in a grouped aggregate",
+                        "SELECT t_g, sum(CASE WHEN t_k IN (1, 2, 3) THEN 1 WHEN t_g LIKE '%b' THEN 2 END) AS c,"
+                                + " sum(CASE WHEN t_d < DATE '1995-01-01' THEN t_v WHEN t_g NOT LIKE '_' THEN t_v * 2.0"
+                                + " ELSE 0 END) AS s FROM t WHERE t_g NOT IN ('', 'Z') GROUP BY t_g", false,
+                        () -> Plan.scan(t).filter(Expr.not(Expr.col("t_g").in(Expr.lit(""), Expr.lit("Z"))))
+                                .aggregate(List.of("t_g"), List.of(
+                                        Aggregate.sum(Expr.cases(List.of(
+                                                Expr.when(Expr.col("t_k").in(Expr.lit(1L), Expr.lit(2L), Expr.lit(3L)),
+                                                        Expr.lit(1L)),
+                                                Expr.when(Expr.col("t_g").like("%b"), Expr.lit(2L))), null), "c"),
+                                        Aggregate.sum(Expr.cases(List.of(
+                                                Expr.when(cmp("t_d", BinaryOp.LESS, Expr.date("1995-01-01")),
+                                                        Expr.col("t_v")),
+                                                Expr.when(Expr.not(Expr.col("t_g").like("_")),
+                                                        Expr.col("t_v").binary(BinaryOp.MULTIPLY, Expr.lit(2.0)))),
+                                                Expr.lit(0L)), "s")))),
+                new Query("CASE projection behind LIKE and a date pair",
+                        "SELECT t_id, CASE WHEN t_k < 10 THEN t_v WHEN t_g LIKE 'a%' THEN NULL ELSE t_v + 1.0 END AS x"
+                                + " FROM t WHERE t_g LIKE '%' AND t_d <= t_d", false,
+                        () -> Plan.scan(t).filter(Expr.col("t_g").like("%")
+                                        .binary(BinaryOp.AND, Expr.col("t_d").binary(BinaryOp.LESS_OR_EQUAL, Expr.col("t_d"))))
+                                .project(List.of("t_id", "x"), List.of(Expr.col("t_id"), Expr.cases(List.of(
+                                        Expr.when(cmp("t_k", BinaryOp.LESS, Expr.lit(10L)), Expr.col("t_v")),
+                                        Expr.when(Expr.col("t_g").like("a%"), Expr.nul(DataType.DOUBLE))),
+                                        Expr.col("t_v").binary(BinaryOp.ADD, Expr.lit(1.0)))))),
                 new Query("limit zero",
                         "SELECT t_id FROM t LIMIT 0", true,
                         () -> Plan.scan(t, "t_id").limit(0)));
