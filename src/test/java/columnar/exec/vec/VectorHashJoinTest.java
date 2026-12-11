@@ -53,16 +53,16 @@ class VectorHashJoinTest {
     }
 
     @Test
-    @DisplayName("one probe row matching 3,000 build rows spills across many batches")
+    @DisplayName("one probe row matching 12,000 build rows spills across many batches")
     void fanOutSpansBatches() {
         InMemoryTable probe = table("p", 5, 5, true);
-        InMemoryTable build = table("b", 3_000, 512, true);
+        InMemoryTable build = table("b", 12_000, 512, true);
         List<long[]> pairs = drain(new VectorHashJoin(new VectorScan(probe), new VectorScan(build),
                 List.of("p_key"), List.of("b_key"), 100), 100);
-        assertEquals(15_000, pairs.size(), "5 probe rows times 3,000 matches");
+        assertEquals(60_000, pairs.size(), "5 probe rows times 12,000 matches");
         for (int i = 0; i < pairs.size(); i++) {
-            assertEquals(i / 3_000, pairs.get(i)[0], "probe rows come out in order");
-            assertEquals(i % 3_000, pairs.get(i)[1], "each probe row's matches in build order");
+            assertEquals(i / 12_000, pairs.get(i)[0], "probe rows come out in order");
+            assertEquals(i % 12_000, pairs.get(i)[1], "each probe row's matches in build order");
         }
     }
 

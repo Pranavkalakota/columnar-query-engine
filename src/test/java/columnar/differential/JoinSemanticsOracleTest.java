@@ -41,6 +41,8 @@ class JoinSemanticsOracleTest {
     private static DuckDbOracle oracle;
     private static InMemoryTable a;
     private static InMemoryTable b;
+    private static InMemoryTable c;
+    private static InMemoryTable d;
 
     private static Schema schema(String p) {
         return Schema.of(Field.of(p + "_id", DataType.INT64), Field.of(p + "_long", DataType.INT64),
@@ -52,8 +54,10 @@ class JoinSemanticsOracleTest {
     static void load() {
         Random random = new Random(20261121L);
         oracle = DuckDbOracle.inMemory();
-        a = table("a", 400, 40, random);
-        b = table("b", 150, 37, random);
+        a = table("a", 400, 40, random, false);
+        b = table("b", 150, 37, random, false);
+        c = table("c", 1_200, 64, random, true);
+        d = table("d", 400, 50, random, true);
     }
 
     @AfterAll
@@ -61,8 +65,8 @@ class JoinSemanticsOracleTest {
         oracle.close();
     }
 
-    /** Builds a table in both engines from small pools. */
-    private static InMemoryTable table(String p, int rows, int batchSize, Random random) {
+    /** Small key pools; skewed puts half the keys on 7. */
+    private static InMemoryTable table(String p, int rows, int batchSize, Random random, boolean skewed) {
         Schema schema = schema(p);
         List<VectorBatch> batches = new ArrayList<>();
         StringJoiner sql = new StringJoiner(",\n");
@@ -74,7 +78,7 @@ class JoinSemanticsOracleTest {
                 StringJoiner row = new StringJoiner(", ", "(", ")");
                 ((LongVector) batch.column(0)).set(r, start + r);
                 row.add(Long.toString(start + r));
-                long key = random.nextInt(25);
+                long key = skewed && random.nextBoolean() ? 7 : random.nextInt(25);
                 row.add(nullOr(batch, 1, r, random, () -> ((LongVector) batch.column(1)).set(at, key), Long.toString(key)));
                 int small = random.nextInt(6);
                 row.add(nullOr(batch, 2, r, random, () -> ((IntVector) batch.column(2)).set(at, small), Integer.toString(small)));
@@ -194,5 +198,27 @@ class JoinSemanticsOracleTest {
                 assertTrue(diff.isEmpty(), kind + " batch " + size + ": " + diff.orElse(""));
             }
         }
+    }
+
+    @Test
+    @DisplayName("half of both sides on one key: 100,000+ pairs match DuckDB")
+    void skewedKey() {
+        ResultTable expected = oracle.query("SELECT c_id, d_id FROM c JOIN d ON c_long = d_long");
+        assertTrue(expected.rows().size() > 100_000, expected.rows().size() + " pairs");
+        Plan plan = Plan.scan(c).join(Plan.scan(d), List.of("c_long"), List.of("d_long")).select("c_id", "d_id");
+        for (EngineKind kind : EngineKind.values()) {
+            for (int size : new int[] {1, 64, 1024}) {
+                var diff = new ResultComparator().compare(expected, ResultTable.of(
+                        new Engine().execute(plan, ExecConfig.of(kind).batchSize(size))), false);
+                assertTrue(diff.isEmpty(), kind + " batch " + size + ": " + diff.orElse(""));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("an empty probe side joins to nothing")
+    void emptyProbeSide() {
+        Expr none = Expr.col("a_val").binary(BinaryOp.LESS, Expr.lit(-1.0));
+        check("a_long = b_long", "a_val < -1", none, null, List.of("a_long"), List.of("b_long"));
     }
 }
