@@ -4,7 +4,11 @@ import columnar.expr.BinaryOp;
 import columnar.sql.Ast.LiteralKind;
 import columnar.sql.Ast.Node;
 import columnar.sql.Ast.Pos;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** Recursive descent over the PRD's SELECT grammar. */
@@ -15,12 +19,17 @@ public final class Parser {
             TokenType.LESS, BinaryOp.LESS, TokenType.LESS_OR_EQUAL, BinaryOp.LESS_OR_EQUAL,
             TokenType.GREATER, BinaryOp.GREATER, TokenType.GREATER_OR_EQUAL, BinaryOp.GREATER_OR_EQUAL);
 
+    /** Deep enough for any real query, shallow enough for the stack. */
+    private static final int MAX_DEPTH = 512;
+
     private final List<Token> tokens;
     private int at;
+    private int depth;
 
     private Parser(List<Token> tokens) {
         this.tokens = tokens;
     }
+
     /** Parses one expression and nothing after it. */
     public static Node parseExpression(String sql) {
         Parser parser = new Parser(Lexer.tokenize(sql));
@@ -28,6 +37,7 @@ public final class Parser {
         parser.expect(TokenType.EOF, "end of expression");
         return node;
     }
+
     /** An optional alias, with or without AS. */
     Node expr() {
         Node left = and();
@@ -48,20 +58,60 @@ public final class Parser {
     }
 
     private Node not() {
-        if (peekKeyword("NOT")) {
-            Pos pos = Pos.of(next());
-            return new Ast.Not(not(), pos);
+        descend();
+        try {
+            if (peekKeyword("NOT")) {
+                Pos pos = Pos.of(next());
+                return new Ast.Not(not(), pos);
+            }
+            return predicate();
+        } finally {
+            depth--;
         }
-        return predicate();
     }
 
-    /** At most one comparison; comparisons do not chain. */
+    private void descend() {
+        if (++depth > MAX_DEPTH) {
+            Token token = peek();
+            throw new SqlException("expression nested too deeply", token.line(), token.column());
+        }
+    }
+
+    /** One comparison, IS, BETWEEN, IN or LIKE; they do not chain. */
     private Node predicate() {
         Node left = additive();
         BinaryOp op = COMPARISONS.get(peek().type());
         if (op != null) {
             Pos pos = Pos.of(next());
             return new Ast.Binary(op, left, additive(), pos);
+        }
+        if (peekKeyword("IS")) {
+            Pos pos = Pos.of(next());
+            boolean negated = acceptKeyword("NOT");
+            expectKeyword("NULL");
+            return new Ast.IsNull(left, negated, pos);
+        }
+        Pos pos = Pos.of(peek());
+        boolean negated = acceptKeyword("NOT");
+        if (acceptKeyword("BETWEEN")) {
+            Node low = additive();
+            expectKeyword("AND");
+            return new Ast.Between(left, low, additive(), negated, pos);
+        }
+        if (acceptKeyword("IN")) {
+            expect(TokenType.LEFT_PAREN, "'('");
+            List<Node> values = new ArrayList<>();
+            do {
+                values.add(expr());
+            } while (accept(TokenType.COMMA));
+            expect(TokenType.RIGHT_PAREN, "')'");
+            return new Ast.In(left, List.copyOf(values), negated, pos);
+        }
+        if (acceptKeyword("LIKE")) {
+            return new Ast.Like(left, additive(), negated, pos);
+        }
+        if (negated) {
+            throw error(peek(), "BETWEEN, IN or LIKE after NOT");
         }
         return left;
     }
@@ -87,14 +137,24 @@ public final class Parser {
     }
 
     private Node unary() {
-        if (peek().type() == TokenType.MINUS) {
-            Pos pos = Pos.of(next());
-            return new Ast.Negate(unary(), pos);
+        descend();
+        try {
+            if (peek().type() == TokenType.MINUS) {
+                Pos pos = Pos.of(next());
+                Token digits = peek();
+                if (digits.type() == TokenType.INTEGER && digits.text().equals("9223372036854775808")) {
+                    next();
+                    return new Ast.Literal(LiteralKind.INTEGER, Long.MIN_VALUE, pos);
+                }
+                return new Ast.Negate(unary(), pos);
+            }
+            if (accept(TokenType.PLUS)) {
+                return unary();
+            }
+            return primary();
+        } finally {
+            depth--;
         }
-        if (accept(TokenType.PLUS)) {
-            return unary();
-        }
-        return primary();
     }
 
     private Node primary() {
@@ -113,14 +173,57 @@ public final class Parser {
                 return inner;
             case IDENTIFIER, QUOTED_IDENTIFIER:
                 return name(token);
+            case KEYWORD:
+                return keyword(token);
             default:
                 throw error(token, "an expression");
         }
     }
 
-    /** A column, {@code t.c} or {@code t.*}. */
+    private Node keyword(Token token) {
+        Pos pos = Pos.of(token);
+        return switch (token.text()) {
+            case "NULL" -> new Ast.Literal(LiteralKind.NULL, null, pos);
+            case "TRUE", "FALSE" -> new Ast.Literal(LiteralKind.BOOLEAN, token.text().equals("TRUE"), pos);
+            case "DATE" -> {
+                Token text = expect(TokenType.STRING, "a date string after DATE");
+                yield new Ast.Literal(LiteralKind.DATE, date(text), pos);
+            }
+            case "CASE" -> caseExpr(pos);
+            case "CAST" -> {
+                expect(TokenType.LEFT_PAREN, "'(' after CAST");
+                Node input = expr();
+                expectKeyword("AS");
+                Token type = next();
+                if (type.type() != TokenType.IDENTIFIER && type.type() != TokenType.KEYWORD) {
+                    throw error(type, "a type name");
+                }
+                expect(TokenType.RIGHT_PAREN, "')'");
+                yield new Ast.Cast(input, type.text().toUpperCase(Locale.ROOT), pos);
+            }
+            default -> throw error(token, "an expression");
+        };
+    }
+
+    private Node caseExpr(Pos pos) {
+        List<Ast.When> whens = new ArrayList<>();
+        do {
+            expectKeyword("WHEN");
+            Node condition = expr();
+            expectKeyword("THEN");
+            whens.add(new Ast.When(condition, expr()));
+        } while (peekKeyword("WHEN"));
+        Node otherwise = acceptKeyword("ELSE") ? expr() : null;
+        expectKeyword("END");
+        return new Ast.Case(List.copyOf(whens), otherwise, pos);
+    }
+
+    /** A column, {@code t.c}, {@code t.*} or a function call. */
     private Node name(Token first) {
         Pos pos = Pos.of(first);
+        if (accept(TokenType.LEFT_PAREN)) {
+            return call(first.text().toUpperCase(Locale.ROOT), pos);
+        }
         if (!accept(TokenType.DOT)) {
             return new Ast.Column(null, first.text(), pos);
         }
@@ -129,11 +232,38 @@ public final class Parser {
         }
         return new Ast.Column(first.text(), identifier("a column name"), pos);
     }
+
+    private Node call(String name, Pos pos) {
+        if (peek().type() == TokenType.STAR) {
+            Ast.Star star = new Ast.Star(null, Pos.of(next()));
+            expect(TokenType.RIGHT_PAREN, "')'");
+            return new Ast.Call(name, List.of(star), false, pos);
+        }
+        boolean distinct = acceptKeyword("DISTINCT");
+        List<Node> args = new ArrayList<>();
+        if (peek().type() != TokenType.RIGHT_PAREN) {
+            do {
+                args.add(expr());
+            } while (accept(TokenType.COMMA));
+        }
+        expect(TokenType.RIGHT_PAREN, "')'");
+        return new Ast.Call(name, List.copyOf(args), distinct, pos);
+    }
+
     private static long integer(Token token) {
         try {
             return Long.parseLong(token.text());
         } catch (NumberFormatException e) {
             throw new SqlException("integer out of range: " + token.text(), token.line(), token.column());
+        }
+    }
+
+    private static LocalDate date(Token token) {
+        try {
+            return LocalDate.parse(token.text());
+        } catch (DateTimeParseException e) {
+            throw new SqlException("invalid date '" + token.text() + "', expected YYYY-MM-DD",
+                    token.line(), token.column());
         }
     }
 
