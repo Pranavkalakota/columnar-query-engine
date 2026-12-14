@@ -46,7 +46,7 @@ class SqlOracleTest {
     }
 
     static Stream<String> queries() {
-        return Stream.of(SqlQueries.ALL);
+        return Stream.concat(Stream.of(SqlQueries.ALL), Stream.of(SqlEdgeQueries.ALL));
     }
 
     @ParameterizedTest(name = "{0}")
