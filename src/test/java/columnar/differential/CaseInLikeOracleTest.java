@@ -1,7 +1,6 @@
 package columnar.differential;
 
 import static columnar.differential.OracleAssertions.assertMatches;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -91,15 +90,13 @@ class CaseInLikeOracleTest {
     }
 
     @Test
-    @DisplayName("a NULL in the list makes a miss NULL; vectors refuse it")
+    @DisplayName("a NULL in the list makes a miss NULL")
     void nullInTheList() {
         Expr in = col("a").in(Expr.lit(1L), Expr.nul(DataType.INT32));
         check("SELECT r_id FROM r WHERE a IN (1, NULL)", Plan.scan(table).filter(in).select("r_id"),
-                EngineKind.ROW_BOXED, EngineKind.ROW_TUNED);
+                EngineKind.values());
         check("SELECT r_id FROM r WHERE a NOT IN (1, NULL)", Plan.scan(table).filter(Expr.not(in)).select("r_id"),
-                EngineKind.ROW_BOXED, EngineKind.ROW_TUNED);
-        assertThrows(UnsupportedOperationException.class,
-                () -> new Engine().execute(Plan.scan(table).filter(in), ExecConfig.vector()));
+                EngineKind.values());
     }
 
     @Test

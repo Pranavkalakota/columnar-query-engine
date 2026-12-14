@@ -116,30 +116,28 @@ class PredicateCompilerTest {
     }
 
     @Test
-    @DisplayName("a fractional literal on an int column is refused, never truncated")
+    @DisplayName("a fractional literal on an int column has no kernel, never a truncated one")
     void refusesFractionalLiteral() {
         Expr expr = Expr.col("linenumber").binary(BinaryOp.LESS, Expr.lit(2.5));
-        assertThrows(UnsupportedOperationException.class, () -> PredicateCompiler.compile(expr, SCHEMA));
         assertFalse(PredicateCompiler.supports(expr, SCHEMA));
     }
 
     @Test
-    @DisplayName("a literal wider than int is refused")
+    @DisplayName("a literal wider than int has no kernel")
     void refusesWideLiteral() {
         Expr expr = Expr.col("linenumber").binary(BinaryOp.GREATER_OR_EQUAL, Expr.lit(5_000_000_000L));
-        assertThrows(UnsupportedOperationException.class, () -> PredicateCompiler.compile(expr, SCHEMA));
+        assertFalse(PredicateCompiler.supports(expr, SCHEMA));
     }
 
     @Test
-    @DisplayName("operators and shapes without a kernel are refused")
+    @DisplayName("operators and shapes without a kernel are reported as such")
     void refusesUnsupported() {
         Expr equal = Expr.col("discount").binary(BinaryOp.EQUAL, Expr.lit(0.05));
-        assertThrows(UnsupportedOperationException.class, () -> PredicateCompiler.compile(equal, SCHEMA));
+        assertFalse(PredicateCompiler.supports(equal, SCHEMA));
         Expr twoColumns = Expr.col("discount").binary(BinaryOp.LESS, Expr.col("quantity"));
-        assertThrows(UnsupportedOperationException.class, () -> PredicateCompiler.compile(twoColumns, SCHEMA));
-        Expr nullLiteral = Expr.col("discount").binary(BinaryOp.LESS, Expr.nul(DataType.DOUBLE));
-        assertThrows(UnsupportedOperationException.class, () -> PredicateCompiler.compile(nullLiteral, SCHEMA));
         assertFalse(PredicateCompiler.supports(twoColumns, SCHEMA));
+        Expr nullLiteral = Expr.col("discount").binary(BinaryOp.LESS, Expr.nul(DataType.DOUBLE));
+        assertFalse(PredicateCompiler.supports(nullLiteral, SCHEMA));
     }
 
     @Test

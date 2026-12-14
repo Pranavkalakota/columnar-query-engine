@@ -18,29 +18,42 @@ public final class PredicateCompiler {
     private PredicateCompiler() {
     }
 
-    /** Splits on AND; each conjunct must read column against literal. */
+    /** Splits on AND; conjuncts with no kernel run row by row, last. */
     public static List<BatchPredicate> compile(Expr predicate, Schema schema) {
-        DataType type = predicate.type(schema);
-        if (type != DataType.BOOLEAN) {
-            throw new IllegalArgumentException("a filter needs a boolean predicate, got " + type);
-        }
-        List<Expr> conjuncts = new ArrayList<>();
-        flatten(predicate, conjuncts);
+        List<Expr> conjuncts = conjuncts(predicate, schema);
         List<BatchPredicate> chain = new ArrayList<>(conjuncts.size());
+        List<BatchPredicate> fallbacks = new ArrayList<>();
         for (Expr conjunct : conjuncts) {
-            chain.add(kernel(conjunct, schema));
+            try {
+                chain.add(kernel(conjunct, schema));
+            } catch (UnsupportedOperationException noKernel) {
+                fallbacks.add(new RowPredicate(conjunct, schema));
+            }
         }
+        chain.addAll(fallbacks);
         return List.copyOf(chain);
     }
 
     /** True when every conjunct has a kernel behind it. */
     public static boolean supports(Expr predicate, Schema schema) {
         try {
-            compile(predicate, schema);
+            for (Expr conjunct : conjuncts(predicate, schema)) {
+                kernel(conjunct, schema);
+            }
             return true;
         } catch (UnsupportedOperationException e) {
             return false;
         }
+    }
+
+    private static List<Expr> conjuncts(Expr predicate, Schema schema) {
+        DataType type = predicate.type(schema);
+        if (type != DataType.BOOLEAN) {
+            throw new IllegalArgumentException("a filter needs a boolean predicate, got " + type);
+        }
+        List<Expr> conjuncts = new ArrayList<>();
+        flatten(predicate, conjuncts);
+        return conjuncts;
     }
 
     private static void flatten(Expr expr, List<Expr> out) {

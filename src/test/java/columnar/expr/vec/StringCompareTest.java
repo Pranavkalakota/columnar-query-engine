@@ -3,7 +3,7 @@ package columnar.expr.vec;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import columnar.exec.row.BatchRow;
 import columnar.expr.BinaryOp;
@@ -100,9 +100,9 @@ class StringCompareTest {
     }
 
     @Test
-    @DisplayName("only equality compiles for strings")
+    @DisplayName("only equality has a string kernel")
     void refusesOrdering() {
         Expr less = Expr.col("s").binary(BinaryOp.LESS, Expr.lit("m"));
-        assertThrows(UnsupportedOperationException.class, () -> PredicateCompiler.compile(less, SCHEMA));
+        assertFalse(PredicateCompiler.supports(less, SCHEMA));
     }
 }

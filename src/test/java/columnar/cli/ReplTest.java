@@ -88,9 +88,9 @@ class ReplTest {
     @Test
     @DisplayName("a query the vector engine refuses runs on rowtuned, and says so")
     void fallsBack() throws IOException {
-        String out = run(".timer on\nSELECT p_partkey FROM part WHERE p_partkey + 1 = p_size;\n");
+        String out = run(".timer on\nSELECT p_retailprice, count(*) FROM part GROUP BY 1 ORDER BY 1 LIMIT 3;\n");
         assertTrue(out.contains("(the vector engine has no kernel for this query: "), out);
-        assertTrue(out.contains("0 rows\nRun time: "), out);
+        assertTrue(out.contains("3 rows\nRun time: "), out);
         assertTrue(out.contains(" ms on rowtuned"), out);
     }
 
