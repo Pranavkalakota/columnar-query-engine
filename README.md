@@ -56,6 +56,7 @@ Work in progress. What is in the repository so far:
 - A hand-written SQL lexer, parser and binder; errors give line and column
 - A SQL prompt with `EXPLAIN`, dot-commands and aligned result tables
 - Expressions without a vector kernel run row by row inside the vector plan
+- 211 hand-written and 1,000 random SQL queries checked against DuckDB
 
 **Measured, at scale factor 0.1** (600,572 lineitem rows, in memory, single
 thread). TPC-H Q6, Q1, Q3, Q12 and Q14 run on all three engines, which agree on every
@@ -113,9 +114,10 @@ synthetic tables full of NULLs, through all three engines at nine batch sizes
 zone maps on and off: 1,701 cells, each checked against DuckDB. Most real bugs
 show up as one failing cell there rather than in a hand-written test.
 
-SQL gets the same treatment. `SqlOracleTest` binds 86 hand-written queries
+SQL gets the same treatment. `SqlOracleTest` binds 211 hand-written queries
 over random tables with NULLs and checks each against DuckDB on every engine,
-and every TPC-H query runs from its SQL text. The parser is fuzzed with random
+and every TPC-H query runs from its SQL text. `RandomSqlTest` adds 1,000
+generated queries per build; 20,000 have passed on every engine. The parser is fuzzed with random
 token soup and mutated TPC-H queries, which must parse or raise `SqlException`.
 
 ## Build
@@ -171,11 +173,12 @@ and says so.
 ## Testing
 
 ```
-mvn test                                  # all 2,331 tests, about 30 seconds
+mvn test                                  # all 3,455 tests, about 40 seconds
 mvn test -Dtest=EquivalenceMatrixTest     # 21 queries x 81 configs vs DuckDB
 mvn test -Dtest='*OracleTest'             # semantics pinned to DuckDB
 mvn test -Dtest='Tpch*Test'               # TPC-H Q1, Q3, Q6, Q12, Q14 at SF0.01
 mvn test -Dtest='Lexer*,*Parser*,Binder*,Sql*,Repl*'  # the SQL frontend
+mvn test -Dtest=RandomSqlTest -Dsql.fuzz=20000  # 20,000 random queries
 ./demo.sh 1                               # every query at SF1 vs DuckDB
 ```
 

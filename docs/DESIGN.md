@@ -814,18 +814,24 @@ every engine at SF0.1 and SF1.
 - **Joins are planned from the `WHERE` clause.** `WHERE` and every `ON` are split
   into `AND` conjuncts. A conjunct that reads one table becomes a single filter
   directly on that table's scan. A column-equals-column conjunct between a
-  joined table and the next one becomes a hash-join key. Tables join left-deep
+  joined table and the next one becomes a hash-join key when both sides have
+  the same hashable type; a `DOUBLE` equality stays a filter, since hashing
+  doubles has the same problem as grouping by them. Tables join left-deep
   in `FROM` order, each new table as the build side, and whatever is left
   filters the joined rows. There are no cross joins, so a table with no
   equality linking it in is an error.
 - **Join keys must have the same type.** DuckDB would cast an `INTEGER` key to
-  `BIGINT`; the hash table compares raw values, so the binder refuses instead.
+  `BIGINT`; the hash table compares raw values, so a mixed-width equality is
+  only a filter. If it is the only link to a table, the binder refuses.
 - **Colliding column names become `alias.column`** inside the plan, which is
   what makes a self-join work.
 - **`x = a OR x = b` becomes `x IN (a, b)`**, which DuckDB also does. It is the
   same under three-valued logic, and the vector filter has `IN` but no `OR`.
 - **A string compared with a `DATE` is a date**, matching DuckDB's implicit
   cast, so `t_d BETWEEN '1994-09-01' AND '1994-10-01'` works.
+- **An `IN` list with a non-constant becomes an `OR` of equalities.**
+  `x IN (a, b)` and `x = a OR x = b` agree under three-valued logic, `NULL`s
+  included, so the constant-only `IN` node stays simple.
 - **An untyped `NULL` takes the type of the expression next to it**: the other
   side of an operator, the other branches of a `CASE`, the input of `IN`.
 - **`GROUP BY` accepts an expression, a position, or a select alias, but a real
@@ -838,8 +844,8 @@ every engine at SF0.1 and SF1.
   TPC-H text writes dates; there is no cast operator in the engine.
 - **Every engine must match DuckDB on every SQL query.** The vector engine
   covers expressions it has no kernel for by running them row by row (next
-  section). It still refuses `DOUBLE` and `BOOLEAN` group keys; the SQL prompt
-  reruns such a query on `rowtuned` and says so.
+  section). It still refuses `DOUBLE` group keys; the SQL prompt reruns such a
+  query on `rowtuned` and says so.
 
 ## Expressions without a kernel run row by row, inside the vector plan
 
@@ -870,3 +876,32 @@ and only that piece.
 - `PredicateCompiler.supports` still reports whether a predicate has kernels
   all the way down, so the kernel tests keep checking coverage, not just
   answers.
+
+## Random SQL is checked against DuckDB
+
+`SqlGenerator` writes well-typed random queries over the two test tables, and
+`RandomSqlTest` runs each one on every engine at batch sizes 7 and 1024 against
+DuckDB: 1,000 seeds per build, and `-Dsql.fuzz=20000` for a longer hunt. The
+first runs found three real gaps, all in the binder: `IN` lists with columns,
+`DOUBLE` equalities chosen as join keys, and a missing `BOOLEAN` group key.
+
+- **Expressions are typed by construction.** Each node asks for a kind (int,
+  double, string, date, boolean) and builds arithmetic, `CASE`, comparisons,
+  `BETWEEN`, `IN`, `LIKE`, `IS NULL`, `AND`, `OR` and `NOT` that produce it, so
+  almost every query binds and the failures that remain are real.
+- **Double literals are exact in binary** (0.5, 12.75, ...). DuckDB parses
+  `1.1` as a `DECIMAL` and does exact decimal math, so `t_k * 1.1 = 3.3` is true
+  there and false in doubles. That is a known divergence, not something a fuzzer
+  should rediscover every run.
+- **Division is only by nonzero constants**, and integer multiplication only by
+  small ones, so nothing overflows or divides by zero.
+- **Joins always link `t_n = u_n`.** Joining on the strings alone would produce
+  about 240,000 rows per query, slow without finding anything new.
+- **`ORDER BY ... LIMIT` always ends with the row ids**, so ties cannot make two
+  correct engines disagree on which rows survive the limit.
+- **Predicates start from a column.** The first version compared constants with
+  constants half the time and a quarter of its queries returned no rows; with a
+  column on the left, 82% of queries return rows.
+- A failure message prints the seed and the SQL, so any divergence can be
+  replayed alone. Six planted bugs were each caught by the default 1,000 seeds
+  plus the hand-written suite.
