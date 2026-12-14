@@ -211,11 +211,11 @@ whole chain, with no second buffer and no copying between stages.
 
 The compiler refuses what it has no kernel for rather than guessing. A
 comparison between two columns, an `=` on a double, a `NULL` literal: each
-raises `UnsupportedOperationException` at plan time, where a caller can see it
-and fall back, rather than part-way through a scan. The one case worth calling
-out is a fractional literal against an int column. `linenumber < 2.5` is a
-legitimate query, and truncating 2.5 to 2 would silently drop every row where
-`linenumber = 2`. It is refused instead.
+raises `UnsupportedOperationException` at plan time rather than part-way
+through a scan, and the filter then runs that conjunct row by row (see the last
+section). The one case worth calling out is a fractional literal against an int
+column. `linenumber < 2.5` is a legitimate query, and truncating 2.5 to 2 would
+silently drop every row where `linenumber = 2`. It gets no kernel instead.
 
 ## The vectorized sum folds in the same order as the row engine
 
@@ -337,7 +337,9 @@ subexpression is rejected instead of being evaluated in floating point, even
 though doubles represent every int exactly up to 2^53. The reason is that
 integer arithmetic has different semantics the moment it overflows or divides,
 and silently computing it in another type is the kind of thing that produces a
-plausible wrong answer. Integer kernels can be added when a query needs them.
+plausible wrong answer. Integer kernels can be added when a query needs them;
+until then such an expression runs row by row with the row engine's integer
+rules.
 
 ## The row engine got a GROUP BY so the vector one could be measured
 
@@ -529,8 +531,8 @@ than packed to the front, so the output batch can keep the input's selection
 vector unchanged. Packing would have meant copying every passed-through column
 to match, which is the cost selection vectors exist to avoid.
 
-Only double expressions can be computed for now; anything else is refused when
-the operator is built. Aggregates also accept integer `CASE` expressions.
+Double expressions compile to kernels; any other computed column is evaluated
+row by row. Aggregates also have kernels for integer `CASE` expressions.
 
 A scan that names columns is planned as a scan followed by a projection. The
 in-memory table holds every column anyway, so this saves nothing yet; it is
@@ -589,7 +591,7 @@ Both now use one rule, `Ordering.compareDoubles`, which moved out of the sort
 package into `types` so every layer can reach it. The vector `>=` is written
 `!(v < c)` and `>` as `!(v <= c)`: for any constant that is not NaN those are
 exact under DuckDB's order and remain branch-free loops. A NaN constant has no
-vector kernel and is refused when the plan is compiled.
+vector kernel and runs row by row.
 `ComparisonSemanticsOracleTest` checks every operator against every awkward
 constant on all three engines, and was mutation-checked against both old bugs.
 
@@ -599,7 +601,7 @@ The vector filter has no boolean vectors, so `NOT (x < c)` compiles to
 `x >= c`. That is only correct because comparisons are a total order now; with
 Java's NaN rules the flip would have kept rows `NOT` should drop. Double
 negation unwraps, `NOT (x IS NULL)` becomes `IS NOT NULL`, and `NOT` over `AND`
-or `OR` is refused rather than rewritten. `IS [NOT] NULL` reads the validity
+or `OR` gets no kernel rather than being rewritten, and runs row by row. `IS [NOT] NULL` reads the validity
 bitmap directly. Negating the smallest integer throws, as DuckDB does, instead
 of wrapping to itself.
 
@@ -616,7 +618,8 @@ type, so it is right where a `long` overflows; this engine cannot represent
 that answer, and returning a wrapped negative number would be worse than
 failing, so it fails. `MIN` and `MAX` use the same order as sorting, which
 matters for NaN and for strings outside the basic multilingual plane. The
-vector engine has no string `MIN` or `MAX` yet and refuses it.
+vector engine has no string `MIN` or `MAX` kernel; those fold row by row with
+the row engine's accumulators.
 
 ## The hash table is tested by forcing every key to collide
 
@@ -779,9 +782,6 @@ every engine at SF0.1 and SF1.
   never reaches the gap.
 - An integer `SUM` past the 64-bit range fails here; DuckDB returns the right
   128-bit answer.
-- The vector engine refuses string `MIN`/`MAX`, filters on `INT64` columns or
-  NaN constants, `OR`, and a NULL inside an `IN` list; the row engines handle
-  all of these.
 - Not a divergence, but a trap for tests: within one query DuckDB merges
   expressions that differ only in a zero's sign, so `x / 0.0` and
   `x / -0.0` side by side both come back with one sign. And `-0.0` in SQL is a
@@ -836,8 +836,37 @@ every engine at SF0.1 and SF1.
   A last projection drops the hidden columns and applies the display names.
 - **`CAST` only folds constants.** `CAST('1998-09-02' AS DATE)` is how DuckDB's
   TPC-H text writes dates; there is no cast operator in the engine.
-- **The vector engine still refuses many expressions the binder accepts**, such
-  as a column compared with an expression, mixed integer widths, or `MIN` of a
-  string. `SqlOracleTest` therefore requires the row engines to match DuckDB
-  on every query and lets the vector engine either match or refuse. The SQL
-  prompt reruns a refused query on `rowtuned` and says so.
+- **Every engine must match DuckDB on every SQL query.** The vector engine
+  covers expressions it has no kernel for by running them row by row (next
+  section). It still refuses `DOUBLE` and `BOOLEAN` group keys; the SQL prompt
+  reruns such a query on `rowtuned` and says so.
+
+## Expressions without a kernel run row by row, inside the vector plan
+
+The kernels cover what TPC-H needs, and SQL reaches far past that: a column
+compared with an expression, mixed integer widths, `OR`, `MIN` of a string. The
+vector engine used to refuse those plans. Now each place that compiles kernels
+falls back to the row engine's own evaluator for the piece it cannot compile,
+and only that piece.
+
+- **Filters fall back per conjunct.** A conjunct with no kernel becomes a
+  predicate that walks the current selection, evaluates each row, and keeps the
+  rows that are TRUE. Those predicates run after every kernel in the chain, so
+  the cheap kernels shrink the selection first and the slow path sees fewer
+  rows.
+- **Projections fall back per column.** A computed column that is not a
+  `DOUBLE` with a kernel is evaluated for each selected row and written to a
+  vector of its own type, at the row's physical position. Unselected rows are
+  `NULL`; the batch keeps its selection, so nothing reads them.
+- **Aggregates fall back per aggregate.** A `GroupFolder` with no kernel keeps
+  one of the row engine's `Accumulator`s per group, so string `MIN` folds with
+  exactly the code-point order the row engine uses.
+- **The semantics cannot drift**, because the fallback is the same
+  `RowEvaluator` and the same accumulators the row engines run. The cost is a
+  boxed value per row for that expression, which is what the row engine pays
+  everywhere.
+- **TPC-H does not touch it.** Every TPC-H plan still compiles fully to kernels,
+  and Q12 measured 5.4 ms before and after the change in back-to-back runs.
+- `PredicateCompiler.supports` still reports whether a predicate has kernels
+  all the way down, so the kernel tests keep checking coverage, not just
+  answers.

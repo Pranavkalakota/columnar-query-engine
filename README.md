@@ -55,6 +55,7 @@ Work in progress. What is in the repository so far:
 - Colfile scans that read only the columns a plan names
 - A hand-written SQL lexer, parser and binder; errors give line and column
 - A SQL prompt with `EXPLAIN`, dot-commands and aligned result tables
+- Expressions without a vector kernel run row by row inside the vector plan
 
 **Measured, at scale factor 0.1** (600,572 lineitem rows, in memory, single
 thread). TPC-H Q6, Q1, Q3, Q12 and Q14 run on all three engines, which agree on every
@@ -163,14 +164,14 @@ and `LIMIT`. Expressions cover arithmetic, comparisons, `AND`/`OR`/`NOT`,
 `SUM`/`COUNT`/`AVG`/`MIN`/`MAX`. `EXPLAIN` prints the plan instead of running it.
 
 Dot-commands: `.tables`, `.schema <t>`, `.engine row|rowtuned|vector`,
-`.batch <n>`, `.timer on|off`, `.load tpch <dir>`, `.help`, `.quit`. When the
-vector engine has no kernel for an expression, the prompt runs the query on
-`rowtuned` and says so.
+`.batch <n>`, `.timer on|off`, `.load tpch <dir>`, `.help`, `.quit`. The vector
+engine refuses `DOUBLE` group keys; the prompt runs such a query on `rowtuned`
+and says so.
 
 ## Testing
 
 ```
-mvn test                                  # all 2,328 tests, about 30 seconds
+mvn test                                  # all 2,331 tests, about 30 seconds
 mvn test -Dtest=EquivalenceMatrixTest     # 21 queries x 81 configs vs DuckDB
 mvn test -Dtest='*OracleTest'             # semantics pinned to DuckDB
 mvn test -Dtest='Tpch*Test'               # TPC-H Q1, Q3, Q6, Q12, Q14 at SF0.01
