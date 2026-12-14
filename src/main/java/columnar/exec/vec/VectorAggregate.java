@@ -8,9 +8,11 @@ import columnar.expr.vec.RunningSum;
 import columnar.types.DataType;
 import columnar.types.Field;
 import columnar.types.Schema;
+import columnar.vector.BooleanVector;
 import columnar.vector.DoubleVector;
 import columnar.vector.IntVector;
 import columnar.vector.LongVector;
+import columnar.vector.StringVector;
 import columnar.vector.VectorBatch;
 import java.util.ArrayList;
 import java.util.List;
@@ -71,6 +73,14 @@ public final class VectorAggregate implements VectorOperator {
         out.setRowCount(1);
         for (int i = 0; i < folders.length; i++) {
             Object value = folders[i].result();
+            if (out.column(i) instanceof StringVector strings) {
+                if (value == null) {
+                    strings.appendNull();
+                } else {
+                    strings.append((String) value);
+                }
+                continue;
+            }
             if (value == null) {
                 out.column(i).setNull(0);
                 continue;
@@ -79,6 +89,7 @@ public final class VectorAggregate implements VectorOperator {
                 case DOUBLE -> ((DoubleVector) out.column(i)).set(0, (Double) value);
                 case INT64 -> ((LongVector) out.column(i)).set(0, (Long) value);
                 case INT32, DATE -> ((IntVector) out.column(i)).set(0, (Integer) value);
+                case BOOLEAN -> ((BooleanVector) out.column(i)).set(0, (Boolean) value);
                 default -> throw new IllegalStateException("no writer for " + schema.type(i));
             }
         }
@@ -103,7 +114,7 @@ public final class VectorAggregate implements VectorOperator {
         Schema input = child.schema();
         boolean doubleSum = (function == AggregateFunction.SUM || function == AggregateFunction.AVG)
                 && aggregate.input().type(input) == DataType.DOUBLE;
-        if (doubleSum) {
+        if (doubleSum && DoubleCompiler.supports(aggregate.input(), input)) {
             return new ExpressionSum(DoubleCompiler.compile(aggregate.input(), input),
                     function == AggregateFunction.AVG);
         }

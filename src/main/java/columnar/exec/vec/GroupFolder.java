@@ -23,8 +23,17 @@ abstract class GroupFolder {
     /** The aggregate for a group, or null when nothing contributed. */
     abstract Object result(int group);
 
-    /** The folder for an aggregate, or a clear refusal. */
+    /** A kernel folder, or the row-by-row one when there is none. */
     static GroupFolder forAggregate(Aggregate aggregate, Schema input) {
+        try {
+            return kernelFor(aggregate, input);
+        } catch (UnsupportedOperationException noKernel) {
+            return new RowFolder(aggregate, input);
+        }
+    }
+
+    /** The kernel folder for an aggregate, or a clear refusal. */
+    static GroupFolder kernelFor(Aggregate aggregate, Schema input) {
         AggregateFunction function = aggregate.function();
         if (function == AggregateFunction.COUNT_STAR) {
             return counter();

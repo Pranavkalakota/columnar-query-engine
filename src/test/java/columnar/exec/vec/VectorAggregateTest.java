@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import columnar.Engine;
+import columnar.ExecConfig;
 import columnar.exec.agg.Aggregate;
 import columnar.exec.row.Row;
 import columnar.exec.row.RowAggregate;
@@ -12,6 +14,7 @@ import columnar.exec.row.RowOperator;
 import columnar.exec.row.RowScan;
 import columnar.expr.BinaryOp;
 import columnar.expr.Expr;
+import columnar.plan.Plan;
 import columnar.storage.InMemoryTable;
 import columnar.types.DataType;
 import columnar.types.Field;
@@ -152,18 +155,18 @@ class VectorAggregateTest {
     }
 
     @Test
-    @DisplayName("aggregates without a kernel are refused at build time")
-    void refusesUnsupported() {
+    @DisplayName("aggregates without a kernel fold row by row, matching the row engine")
+    void fallsBackWithoutKernel() {
         Random random = new Random(19L);
         InMemoryTable table = table(random, 8, 8, false);
-        VectorScan scan = new VectorScan(table);
-        assertThrows(UnsupportedOperationException.class, () -> new VectorAggregate(scan,
-                List.of(Aggregate.count(Expr.col("price").binary(BinaryOp.MULTIPLY, Expr.lit(2.0)), "c"))));
-        assertThrows(UnsupportedOperationException.class, () -> new VectorAggregate(scan,
-                List.of(Aggregate.sum(Expr.col("qty").binary(BinaryOp.ADD, Expr.col("qty")), "q"))));
-        assertThrows(UnsupportedOperationException.class, () -> new VectorAggregate(scan,
-                List.of(Aggregate.sum(Expr.col("price").binary(BinaryOp.MULTIPLY, Expr.col("qty")), "s"))));
-        assertThrows(IllegalArgumentException.class, () -> new VectorAggregate(scan, List.of()));
+        List<Aggregate> aggregates = List.of(
+                Aggregate.count(Expr.col("price").binary(BinaryOp.MULTIPLY, Expr.lit(2.0)), "c"),
+                Aggregate.sum(Expr.col("qty").binary(BinaryOp.ADD, Expr.col("qty")), "q"),
+                Aggregate.sum(Expr.col("price").binary(BinaryOp.MULTIPLY, Expr.col("qty")), "s"));
+        Plan plan = Plan.scan(table).aggregate(List.of(), aggregates);
+        assertEquals(new Engine().execute(plan, ExecConfig.rowTuned()).rows(),
+                new Engine().execute(plan, ExecConfig.vector()).rows());
+        assertThrows(IllegalArgumentException.class, () -> new VectorAggregate(new VectorScan(table), List.of()));
     }
 
     @Test

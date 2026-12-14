@@ -21,7 +21,6 @@ import columnar.vector.LongVector;
 import columnar.vector.StringVector;
 import columnar.vector.VectorBatch;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.StringJoiner;
@@ -156,18 +155,16 @@ class AggregateSemanticsOracleTest {
     }
 
     @Test
-    @DisplayName("string MIN and MAX use code point order on the row engines")
+    @DisplayName("string MIN and MAX use code point order on every engine")
     void stringExtremes() {
         List<Aggregate> extremes = List.of(Aggregate.min(Expr.col("s"), "ms"), Aggregate.max(Expr.col("s"), "xs"));
-        List<EngineKind> rows = List.of(EngineKind.ROW_BOXED, EngineKind.ROW_TUNED);
+        List<EngineKind> all = List.of(EngineKind.values());
         allEngines("SELECT min(s) AS ms, max(s) AS xs FROM t", Plan.scan(table).aggregate(List.of(), extremes),
-                true, rows);
+                true, all);
         allEngines("SELECT g, min(s) AS ms, max(s) AS xs FROM t GROUP BY g",
-                Plan.scan(table).aggregate(List.of("g"), extremes), false, rows);
+                Plan.scan(table).aggregate(List.of("g"), extremes), false, all);
         assertEquals("😀", new Engine().execute(Plan.scan(table).aggregate(List.of(), extremes),
                 ExecConfig.rowTuned()).value(0, 1), "the emoji outranks U+FF5E");
-        assertThrows(UnsupportedOperationException.class, () -> new Engine().execute(
-                Plan.scan(table).aggregate(List.of(), extremes), ExecConfig.vector()));
     }
 
     @Test

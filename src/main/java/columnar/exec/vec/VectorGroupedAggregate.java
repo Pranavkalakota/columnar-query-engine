@@ -4,9 +4,11 @@ import columnar.exec.agg.Aggregate;
 import columnar.types.DataType;
 import columnar.types.Field;
 import columnar.types.Schema;
+import columnar.vector.BooleanVector;
 import columnar.vector.DoubleVector;
 import columnar.vector.IntVector;
 import columnar.vector.LongVector;
+import columnar.vector.StringVector;
 import columnar.vector.VectorBatch;
 import java.util.ArrayList;
 import java.util.List;
@@ -84,7 +86,16 @@ public final class VectorGroupedAggregate implements VectorOperator {
         return out;
     }
 
+    /** Rows are written in order, so strings can append. */
     private void write(VectorBatch out, int column, int row, Object value) {
+        if (out.column(column) instanceof StringVector strings) {
+            if (value == null) {
+                strings.appendNull();
+            } else {
+                strings.append((String) value);
+            }
+            return;
+        }
         if (value == null) {
             out.column(column).setNull(row);
             return;
@@ -93,6 +104,7 @@ public final class VectorGroupedAggregate implements VectorOperator {
             case DOUBLE -> ((DoubleVector) out.column(column)).set(row, (Double) value);
             case INT64 -> ((LongVector) out.column(column)).set(row, (Long) value);
             case INT32, DATE -> ((IntVector) out.column(column)).set(row, (Integer) value);
+            case BOOLEAN -> ((BooleanVector) out.column(column)).set(row, (Boolean) value);
             default -> throw new IllegalStateException("no writer for " + schema.type(column));
         }
     }

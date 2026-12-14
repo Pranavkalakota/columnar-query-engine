@@ -1,6 +1,5 @@
 package columnar.differential;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import columnar.Engine;
@@ -50,7 +49,6 @@ class SqlOracleTest {
         return Stream.of(SqlQueries.ALL);
     }
 
-    /** Row engines must match; the vector engine matches or refuses. */
     @ParameterizedTest(name = "{0}")
     @MethodSource("queries")
     void matchesDuckDb(String sql) {
@@ -59,13 +57,7 @@ class SqlOracleTest {
         for (EngineKind kind : EngineKind.values()) {
             for (int batch : new int[] {7, 1024}) {
                 var plan = Binder.bind(sql, catalog).plan();
-                QueryResult result;
-                try {
-                    result = new Engine().execute(plan, ExecConfig.of(kind).batchSize(batch));
-                } catch (UnsupportedOperationException refused) {
-                    assertEquals(EngineKind.VECTOR, kind, "only the vector engine may refuse: " + refused);
-                    continue;
-                }
+                QueryResult result = new Engine().execute(plan, ExecConfig.of(kind).batchSize(batch));
                 var diff = new ResultComparator().compare(expected, ResultTable.of(result), ordered);
                 assertTrue(diff.isEmpty(), kind + " batch " + batch + ": " + diff.orElse(""));
             }

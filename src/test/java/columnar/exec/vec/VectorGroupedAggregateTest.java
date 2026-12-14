@@ -5,9 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import columnar.Engine;
+import columnar.ExecConfig;
 import columnar.exec.agg.Aggregate;
 import columnar.expr.BinaryOp;
 import columnar.expr.Expr;
+import columnar.plan.Plan;
 import columnar.storage.InMemoryTable;
 import columnar.types.DataType;
 import columnar.types.Field;
@@ -225,18 +228,23 @@ class VectorGroupedAggregateTest {
     }
 
     @Test
-    @DisplayName("keys and aggregates without a kernel are refused")
+    @DisplayName("double keys are refused; aggregates without a kernel fall back")
     void refusesUnsupported() {
         Random random = new Random(19L);
         InMemoryTable table = table(random, 8, 8, 2, false);
         VectorScan scan = new VectorScan(table);
         assertThrows(UnsupportedOperationException.class, () -> new VectorGroupedAggregate(
                 scan, List.of("price"), List.of(Aggregate.countStar("n")), 1024));
-        assertThrows(UnsupportedOperationException.class, () -> new VectorGroupedAggregate(
-                scan, List.of("flag"), List.of(Aggregate.min(Expr.col("flag"), "m")), 1024));
+        Plan flags = Plan.scan(table).aggregate(List.of("flag"), List.of(Aggregate.min(Expr.col("flag"), "m")));
+        assertEquals(sorted(new Engine().execute(flags, ExecConfig.rowTuned()).rows()),
+                sorted(new Engine().execute(flags, ExecConfig.vector()).rows()));
         assertThrows(IllegalArgumentException.class, () -> new VectorGroupedAggregate(
                 scan, List.of("flag"), List.of(), 1024));
         assertThrows(IllegalArgumentException.class, () -> new VectorGroupedAggregate(
                 scan, List.of(), List.of(Aggregate.countStar("n")), 1024));
+    }
+
+    private static List<String> sorted(List<List<Object>> rows) {
+        return rows.stream().map(Object::toString).sorted().toList();
     }
 }
