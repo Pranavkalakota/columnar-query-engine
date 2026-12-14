@@ -4,12 +4,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import columnar.Engine;
+import columnar.ExecConfig;
 import columnar.exec.row.Row;
 import columnar.exec.row.RowFilter;
 import columnar.exec.row.RowProject;
 import columnar.exec.row.RowScan;
 import columnar.expr.BinaryOp;
 import columnar.expr.Expr;
+import columnar.plan.Plan;
 import columnar.storage.InMemoryTable;
 import columnar.types.DataType;
 import columnar.types.Field;
@@ -103,12 +106,13 @@ class VectorProjectTest {
     }
 
     @Test
-    @DisplayName("computed columns other than doubles are refused")
-    void refusesUnsupported() {
+    @DisplayName("computed columns other than doubles are evaluated row by row")
+    void fallsBackWithoutKernel() {
         InMemoryTable table = table(new Random(2L), 4, 4);
         Expr comparison = Expr.col("price").binary(BinaryOp.LESS, Expr.lit(1.0));
-        assertThrows(UnsupportedOperationException.class,
-                () -> new VectorProject(new VectorScan(table), List.of("c"), List.of(comparison)));
+        Plan plan = Plan.scan(table).project(List.of("c"), List.of(comparison));
+        assertEquals(new Engine().execute(plan, ExecConfig.rowTuned()).rows(),
+                new Engine().execute(plan, ExecConfig.vector()).rows());
         assertThrows(IllegalArgumentException.class,
                 () -> new VectorProject(new VectorScan(table), List.of("a", "b"), List.of(Expr.col("tag"))));
     }

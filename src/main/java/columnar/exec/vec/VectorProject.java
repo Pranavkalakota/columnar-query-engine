@@ -1,8 +1,10 @@
 package columnar.exec.vec;
 
 import columnar.expr.Expr;
+import columnar.expr.RowEvaluator;
 import columnar.expr.vec.DoubleCompiler;
 import columnar.expr.vec.DoubleKernel;
+import columnar.types.DataType;
 import columnar.types.Field;
 import columnar.types.Schema;
 import columnar.vector.ColumnVector;
@@ -19,10 +21,11 @@ public final class VectorProject implements VectorOperator {
     private final Schema schema;
     private final int[] passThrough;
     private final DoubleKernel[] kernels;
+    private final RowColumns[] fallbacks;
     private double[] values = new double[0];
     private boolean[] valid = new boolean[0];
 
-    /** A column passes through untouched; doubles are computed. */
+    /** Columns pass through; doubles use kernels, the rest row by row. */
     public VectorProject(VectorOperator child, List<String> names, List<Expr> expressions) {
         if (names.size() != expressions.size()) {
             throw new IllegalArgumentException(names.size() + " names for " + expressions.size() + " expressions");
@@ -32,6 +35,7 @@ public final class VectorProject implements VectorOperator {
         Schema input = child.schema();
         this.passThrough = new int[expressions.size()];
         this.kernels = new DoubleKernel[expressions.size()];
+        this.fallbacks = new RowColumns[expressions.size()];
         List<Field> fields = new ArrayList<>();
         for (int i = 0; i < expressions.size(); i++) {
             Expr expr = expressions.get(i);
@@ -39,7 +43,10 @@ public final class VectorProject implements VectorOperator {
                 passThrough[i] = input.requireIndexOf(ref.name());
             } else {
                 passThrough[i] = -1;
-                kernels[i] = DoubleCompiler.compile(expr, input);
+                kernels[i] = doubleKernel(expr, input);
+                if (kernels[i] == null) {
+                    fallbacks[i] = new RowColumns(new RowEvaluator(expr, input));
+                }
             }
             fields.add(Field.of(names.get(i), expr.type(input)));
         }
@@ -67,13 +74,26 @@ public final class VectorProject implements VectorOperator {
         int[] sel = batch.selection();
         ColumnVector[] columns = new ColumnVector[passThrough.length];
         for (int i = 0; i < columns.length; i++) {
-            columns[i] = passThrough[i] >= 0 ? batch.column(passThrough[i]) : compute(kernels[i], batch, rows, sel, n);
+            columns[i] = passThrough[i] >= 0 ? batch.column(passThrough[i])
+                    : kernels[i] != null ? compute(kernels[i], batch, rows, sel, n) : fallbacks[i].compute(batch);
         }
         VectorBatch out = VectorBatch.wrap(schema, columns, rows);
         if (sel != null) {
             out.select(sel, n);
         }
         return out;
+    }
+
+    /** A double kernel, or null when the expression needs the fallback. */
+    private static DoubleKernel doubleKernel(Expr expr, Schema input) {
+        if (expr.type(input) != DataType.DOUBLE) {
+            return null;
+        }
+        try {
+            return DoubleCompiler.compile(expr, input);
+        } catch (UnsupportedOperationException noKernel) {
+            return null;
+        }
     }
 
     /** Writes values back to their rows, keeping the selection. */
