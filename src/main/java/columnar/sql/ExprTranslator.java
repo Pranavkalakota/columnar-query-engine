@@ -223,17 +223,27 @@ final class ExprTranslator {
     }
 
     private Expr in(Ast.In i) {
+        if (!i.values().stream().allMatch(v -> isNull(v) || translate(v) instanceof Expr.Literal)) {
+            return translate(asEqualities(i));
+        }
         Expr input = typedOrNull(i.input(), DataType.INT32);
         List<Expr.Literal> values = new ArrayList<>();
         for (Node value : i.values()) {
             Expr translated = isNull(value) ? Expr.nul(type(input)) : translate(value);
-            if (!(translated instanceof Expr.Literal literal)) {
-                throw SqlException.at(value.pos(), "IN needs a list of constants");
-            }
-            values.add(literal);
+            values.add((Expr.Literal) translated);
         }
         Expr in = input.in(values.toArray(Expr.Literal[]::new));
         return i.negated() ? Expr.not(in) : in;
+    }
+
+    /** An IN list with columns is an OR of equalities. */
+    private static Node asEqualities(Ast.In i) {
+        Node any = null;
+        for (Node value : i.values()) {
+            Node equal = new Ast.Binary(BinaryOp.EQUAL, i.input(), value, value.pos());
+            any = any == null ? equal : new Ast.Binary(BinaryOp.OR, any, equal, i.pos());
+        }
+        return i.negated() ? new Ast.Not(any, i.pos()) : any;
     }
 
     private Expr caseExpr(Ast.Case c) {

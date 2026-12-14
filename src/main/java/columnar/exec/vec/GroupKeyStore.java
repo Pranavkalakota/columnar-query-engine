@@ -1,6 +1,7 @@
 package columnar.exec.vec;
 
 import columnar.types.DataType;
+import columnar.vector.BooleanVector;
 import columnar.vector.ColumnVector;
 import columnar.vector.IntVector;
 import columnar.vector.LongVector;
@@ -19,6 +20,7 @@ abstract class GroupKeyStore {
             case INT32, DATE -> new Ints(type);
             case INT64 -> new Longs();
             case VARCHAR -> new Strings();
+            case BOOLEAN -> new Booleans();
             default -> throw new UnsupportedOperationException("cannot group by " + type);
         };
     }
@@ -117,6 +119,42 @@ abstract class GroupKeyStore {
                 out.setNull(row);
             } else {
                 ((LongVector) out).set(row, values[group]);
+            }
+        }
+    }
+
+    private static final class Booleans extends GroupKeyStore {
+        private boolean[] values = new boolean[64];
+
+        @Override
+        int hash(ColumnVector vector, int row) {
+            BooleanVector v = (BooleanVector) vector;
+            return v.isNull(row) ? 0 : v.get(row) ? 1 : 2;
+        }
+
+        @Override
+        boolean matches(ColumnVector vector, int row, int group) {
+            BooleanVector v = (BooleanVector) vector;
+            boolean isNull = v.isNull(row);
+            return isNull == nulls[group] && (isNull || v.get(row) == values[group]);
+        }
+
+        @Override
+        void append(ColumnVector vector, int row) {
+            BooleanVector v = (BooleanVector) vector;
+            if (count >= values.length) {
+                values = Arrays.copyOf(values, values.length * 2);
+            }
+            values[count] = !v.isNull(row) && v.get(row);
+            appendNull(v.isNull(row));
+        }
+
+        @Override
+        void writeTo(int group, ColumnVector out, int row) {
+            if (nulls[group]) {
+                out.setNull(row);
+            } else {
+                ((BooleanVector) out).set(row, values[group]);
             }
         }
     }

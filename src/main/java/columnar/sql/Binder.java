@@ -172,6 +172,7 @@ public final class Binder {
             List<String> probe = new ArrayList<>();
             List<String> build = new ArrayList<>();
             List<Conjunct> used = new ArrayList<>();
+            Runnable mismatch = null;
             for (Conjunct c : pending) {
                 if (c.expr() instanceof Expr.Binary b && b.op() == BinaryOp.EQUAL
                         && b.left() instanceof Expr.ColumnRef l && b.right() instanceof Expr.ColumnRef r) {
@@ -180,12 +181,24 @@ public final class Binder {
                     if (joined.contains(ls) && rs == next || joined.contains(rs) && ls == next) {
                         Expr.ColumnRef mine = ls == next ? l : r;
                         Expr.ColumnRef theirs = ls == next ? r : l;
-                        requireSameType(plan.schema(), theirs, plans.get(next).schema(), mine, c.node());
+                        DataType type = mine.type(plans.get(next).schema());
+                        if (type != theirs.type(plan.schema())) {
+                            Schema left = plan.schema();
+                            Schema right = plans.get(next).schema();
+                            mismatch = () -> requireSameType(left, theirs, right, mine, c.node());
+                            continue;
+                        }
+                        if (type == DataType.DOUBLE || type == DataType.BOOLEAN) {
+                            continue;
+                        }
                         probe.add(theirs.name());
                         build.add(mine.name());
                         used.add(c);
                     }
                 }
+            }
+            if (probe.isEmpty() && mismatch != null) {
+                mismatch.run();
             }
             if (!probe.isEmpty()) {
                 pending.removeAll(used);

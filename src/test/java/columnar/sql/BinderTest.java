@@ -61,7 +61,6 @@ class BinderTest {
         "SELECT CAST(t_k AS DOUBLE) FROM t|1|8|cannot CAST INT32 to DOUBLE here; only constants convert",
         "SELECT CAST(1 AS DECIMAL) FROM t|1|8|unknown type DECIMAL",
         "SELECT 1 FROM t WHERE t_g LIKE t_g|1|32|LIKE needs a constant string pattern",
-        "SELECT 1 FROM t WHERE t_k IN (1, t_k)|1|34|IN needs a list of constants",
         "SELECT * + 1 FROM t|1|10|expected FROM, found '+'",
         "SELECT t_id FROM t WHERE * = 1|1|26|expected an expression, found '*'",
     })
