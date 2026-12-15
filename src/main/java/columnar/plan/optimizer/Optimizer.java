@@ -7,7 +7,8 @@ import java.util.Set;
 /** Runs every rule that is switched on, in a fixed order. */
 public final class Optimizer {
 
-    private static final List<Rule> RULES = List.of(new ConstantFolding(), new PredicatePushdown(), new ColumnPruning());
+    private static final List<Rule> RULES = List.of(new ConstantFolding(), new PredicatePushdown(),
+            new BuildSide(), new ColumnPruning());
 
     private Optimizer() {
     }
