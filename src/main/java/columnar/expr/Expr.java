@@ -121,6 +121,9 @@ public sealed interface Expr {
             if (value != null && type == DataType.DATE) {
                 return "DATE '" + LocalDate.ofEpochDay((Integer) value) + "'";
             }
+            if (value instanceof String text) {
+                return "'" + text.replace("'", "''") + "'";
+            }
             return value == null ? "NULL" : String.valueOf(value);
         }
     }

@@ -71,10 +71,22 @@ class ReplTest {
     @DisplayName("EXPLAIN prints the plan tree instead of running it")
     void explain() throws IOException {
         String out = run("EXPLAIN " + TpchPlans.Q3_SQL.strip() + ";\n");
-        assertTrue(out.contains("TopN 10 [#3 DESC, #1]"), out);
-        assertTrue(out.contains("HashJoin [o_orderkey] = [l_orderkey]"), out);
-        assertTrue(out.contains("Scan customer 8 columns (1,500 rows)"), out);
+        assertTrue(out.contains("TopN 10 [#3 DESC, #1] (~10 rows)"), out);
+        assertTrue(out.contains("HashJoin [l_orderkey] = [o_orderkey] (~20,058 rows)"), out);
+        assertTrue(out.contains("Scan customer [c_custkey, c_mktsegment] (1,500 rows)"), out);
         assertTrue(!out.contains("rows\n" + "Run time"), out);
+    }
+
+    @Test
+    @DisplayName(".rule switches optimizer rules for EXPLAIN and for runs")
+    void rules() throws IOException {
+        String out = run(".rule prune off\n.rule nope off\nEXPLAIN SELECT p_size FROM part;\n.rule prune on\n"
+                + "EXPLAIN SELECT p_size FROM part;\nSELECT count(*) FROM part WHERE 1 = 0;\n");
+        assertTrue(out.contains("fold on\npushdown on\nbuildside on\nprune off\n"), out);
+        assertTrue(out.contains("Error: usage: .rule <name> on|off, a name from [fold, pushdown, buildside, prune]"), out);
+        assertTrue(out.contains("  Scan part 9 columns (2,000 rows)"), out);
+        assertTrue(out.contains("  Scan part [p_size] (2,000 rows)"), out);
+        assertTrue(out.contains("|            0 |"), out);
     }
 
     @Test

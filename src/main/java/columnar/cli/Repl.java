@@ -5,6 +5,7 @@ import columnar.EngineKind;
 import columnar.ExecConfig;
 import columnar.QueryResult;
 import columnar.catalog.Catalog;
+import columnar.plan.optimizer.Optimizer;
 import columnar.sql.Binder;
 import columnar.sql.SqlException;
 import columnar.storage.InMemoryTable;
@@ -18,6 +19,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
 
 /** A SQL prompt; statements end with a semicolon. */
 public final class Repl {
@@ -31,6 +34,7 @@ public final class Repl {
     private EngineKind kind = EngineKind.VECTOR;
     private int batchSize = ExecConfig.DEFAULT_BATCH_SIZE;
     private boolean timer = true;
+    private final Set<String> rulesOff = new TreeSet<>();
 
     public Repl(Catalog catalog, BufferedReader in, PrintStream out, boolean interactive) {
         this.catalog = catalog;
@@ -83,18 +87,18 @@ public final class Repl {
         try {
             Binder.Bound bound = Binder.bind(sql, catalog);
             if (bound.explain()) {
-                out.print(PlanPrinter.print(bound.plan(), catalog));
+                out.print(PlanPrinter.print(Optimizer.optimize(bound.plan(), rulesOff), catalog));
                 return;
             }
             EngineKind ran = kind;
             long start = System.nanoTime();
             QueryResult result;
             try {
-                result = engine.execute(bound.plan(), ExecConfig.of(kind).batchSize(batchSize));
+                result = engine.execute(bound.plan(), config(kind));
             } catch (UnsupportedOperationException refused) {
                 ran = EngineKind.ROW_TUNED;
                 start = System.nanoTime();
-                result = engine.execute(bound.plan(), ExecConfig.of(ran).batchSize(batchSize));
+                result = engine.execute(bound.plan(), config(ran));
                 out.println("(the vector engine has no kernel for this query: " + refused.getMessage() + ")");
             }
             double millis = (System.nanoTime() - start) / 1e6;
@@ -123,6 +127,7 @@ public final class Repl {
                     .engine <kind>     row, rowtuned or vector
                     .batch <n>         rows per batch
                     .timer on|off      print each query's run time
+                    .rule <name> on|off switch an optimizer rule; .rule lists them
                     .quit              leave""");
             case ".tables" -> catalog.names().forEach(n -> out.printf("%-10s %,d rows%n", n,
                     catalog.table(n).rowCount()));
@@ -137,9 +142,32 @@ public final class Repl {
                 }
             }
             case ".load" -> load(words);
+            case ".rule" -> rule(words);
             default -> out.println("Error: unknown command " + words[0] + "; try .help");
         }
         return true;
+    }
+
+    private ExecConfig config(EngineKind engine) {
+        ExecConfig config = ExecConfig.of(engine).batchSize(batchSize);
+        for (String rule : rulesOff) {
+            config = config.rule(rule, false);
+        }
+        return config;
+    }
+
+    private void rule(String[] words) {
+        if (words.length == 3 && Optimizer.names().contains(words[1]) && words[2].matches("on|off")) {
+            if (words[2].equals("on")) {
+                rulesOff.remove(words[1]);
+            } else {
+                rulesOff.add(words[1]);
+            }
+        } else if (words.length != 1) {
+            out.println("Error: usage: .rule <name> on|off, a name from " + Optimizer.names());
+            return;
+        }
+        Optimizer.names().forEach(n -> out.println(n + (rulesOff.contains(n) ? " off" : " on")));
     }
 
     private void schema(String[] words) {
