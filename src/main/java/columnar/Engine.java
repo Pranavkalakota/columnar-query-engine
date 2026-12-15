@@ -28,6 +28,7 @@ import columnar.exec.vec.VectorSort;
 import columnar.exec.vec.VectorTopN;
 import columnar.expr.Expr;
 import columnar.plan.Plan;
+import columnar.plan.optimizer.Optimizer;
 import columnar.sql.Binder;
 import columnar.storage.InMemoryTable;
 import columnar.vector.VectorBatch;
@@ -56,7 +57,7 @@ public final class Engine {
     /** The physical operator tree, for callers that stream results. */
     public VectorOperator vectorPlan(Plan plan, ExecConfig config) {
         requireSupported(config, EngineKind.VECTOR);
-        return vector(plan, config);
+        return vector(Optimizer.optimize(plan, config.rulesOff()), config);
     }
 
     public RowOperator rowPlan(Plan plan, ExecConfig config) {
@@ -64,7 +65,7 @@ public final class Engine {
         if (config.engine() == EngineKind.VECTOR) {
             throw new IllegalArgumentException("a vector config cannot build a row plan");
         }
-        return row(plan, config);
+        return row(Optimizer.optimize(plan, config.rulesOff()), config);
     }
 
     private static void requireSupported(ExecConfig config, EngineKind expected) {

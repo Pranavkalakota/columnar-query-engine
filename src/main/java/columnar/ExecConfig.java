@@ -1,7 +1,11 @@
 package columnar;
 
+import columnar.plan.optimizer.Optimizer;
+import java.util.Set;
+import java.util.TreeSet;
+
 /** How to run a plan: engine, batch size, threads, toggles. */
-public record ExecConfig(EngineKind engine, int batchSize, int threads, boolean zoneMaps) {
+public record ExecConfig(EngineKind engine, int batchSize, int threads, boolean zoneMaps, Set<String> rulesOff) {
 
     public static final int DEFAULT_BATCH_SIZE = 1024;
 
@@ -15,6 +19,16 @@ public record ExecConfig(EngineKind engine, int batchSize, int threads, boolean 
         if (threads < 1) {
             throw new IllegalArgumentException("thread count must be positive: " + threads);
         }
+        rulesOff = Set.copyOf(rulesOff);
+        for (String rule : rulesOff) {
+            if (!Optimizer.names().contains(rule)) {
+                throw new IllegalArgumentException("no optimizer rule named " + rule + "; try " + Optimizer.names());
+            }
+        }
+    }
+
+    public ExecConfig(EngineKind engine, int batchSize, int threads, boolean zoneMaps) {
+        this(engine, batchSize, threads, zoneMaps, Set.of());
     }
 
     public static ExecConfig of(EngineKind engine) {
@@ -34,20 +48,36 @@ public record ExecConfig(EngineKind engine, int batchSize, int threads, boolean 
     }
 
     public ExecConfig batchSize(int size) {
-        return new ExecConfig(engine, size, threads, zoneMaps);
+        return new ExecConfig(engine, size, threads, zoneMaps, rulesOff);
     }
 
     public ExecConfig threads(int count) {
-        return new ExecConfig(engine, batchSize, count, zoneMaps);
+        return new ExecConfig(engine, batchSize, count, zoneMaps, rulesOff);
     }
 
     /** Whether file scans may skip row groups; on by default. */
     public ExecConfig zoneMaps(boolean on) {
-        return new ExecConfig(engine, batchSize, threads, on);
+        return new ExecConfig(engine, batchSize, threads, on, rulesOff);
+    }
+
+    /** Switches one optimizer rule on or off; all start on. */
+    public ExecConfig rule(String name, boolean on) {
+        Set<String> off = new TreeSet<>(rulesOff);
+        if (on) {
+            off.remove(name);
+        } else {
+            off.add(name);
+        }
+        return new ExecConfig(engine, batchSize, threads, zoneMaps, off);
+    }
+
+    public ExecConfig optimizer(boolean on) {
+        return new ExecConfig(engine, batchSize, threads, zoneMaps, on ? Set.of() : Set.copyOf(Optimizer.names()));
     }
 
     @Override
     public String toString() {
-        return engine + " batch=" + batchSize + " threads=" + threads + " zoneMaps=" + zoneMaps;
+        return engine + " batch=" + batchSize + " threads=" + threads + " zoneMaps=" + zoneMaps
+                + (rulesOff.isEmpty() ? "" : " off=" + new TreeSet<>(rulesOff));
     }
 }
