@@ -10,6 +10,7 @@ import columnar.exec.sort.SortKey;
 import columnar.expr.BinaryOp;
 import columnar.expr.Expr;
 import columnar.plan.Plan;
+import columnar.plan.optimizer.Optimizer;
 import columnar.storage.InMemoryTable;
 import columnar.storage.colfile.ColFileReader;
 import columnar.storage.colfile.ColFileWriter;
@@ -28,6 +29,8 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
@@ -131,25 +134,37 @@ class EquivalenceMatrixTest {
             ResultTable[] expected = new ResultTable[1];
             List<DynamicNode> sizes = new ArrayList<>();
             for (int batchSize : BATCH_SIZES) {
-                List<DynamicNode> cells = new ArrayList<>();
-                for (EngineKind kind : EngineKind.values()) {
-                    for (Source source : Source.values()) {
-                        ExecConfig config = ExecConfig.of(kind).batchSize(batchSize)
-                                .zoneMaps(source != Source.COLFILE_NO_ZONE_MAPS);
-                        cells.add(DynamicTest.dynamicTest(kind + " " + source, () -> {
-                            if (expected[0] == null) {
-                                expected[0] = oracle.query(query.sql());
-                            }
-                            Plan plan = source == Source.MEMORY ? query.plan().get() : onFiles(query.plan().get());
-                            assertMatches(expected[0], engine.execute(plan, config), query.ordered(),
-                                    query.name() + " on " + source + " " + config);
-                        }));
-                    }
-                }
-                sizes.add(DynamicContainer.dynamicContainer("batch " + batchSize, cells));
+                sizes.add(DynamicContainer.dynamicContainer("batch " + batchSize,
+                        cells(engine, query, expected, kind -> ExecConfig.of(kind).batchSize(batchSize))));
+            }
+            List<Set<String>> offs = new ArrayList<>(List.of(Set.copyOf(Optimizer.names())));
+            Optimizer.names().forEach(rule -> offs.add(Set.of(rule)));
+            for (Set<String> off : offs) {
+                sizes.add(DynamicContainer.dynamicContainer("rules off " + off, cells(engine, query, expected,
+                        kind -> ExecConfig.of(kind).withRulesOff(off))));
             }
             return DynamicContainer.dynamicContainer(query.name(), sizes);
         });
+    }
+
+    /** One test per engine and source, under the config each engine gets. */
+    private static List<DynamicNode> cells(Engine engine, Query query, ResultTable[] expected,
+            Function<EngineKind, ExecConfig> configs) {
+        List<DynamicNode> cells = new ArrayList<>();
+        for (EngineKind kind : EngineKind.values()) {
+            for (Source source : Source.values()) {
+                ExecConfig config = configs.apply(kind).zoneMaps(source != Source.COLFILE_NO_ZONE_MAPS);
+                cells.add(DynamicTest.dynamicTest(kind + " " + source, () -> {
+                    if (expected[0] == null) {
+                        expected[0] = oracle.query(query.sql());
+                    }
+                    Plan plan = source == Source.MEMORY ? query.plan().get() : onFiles(query.plan().get());
+                    assertMatches(expected[0], engine.execute(plan, config), query.ordered(),
+                            query.name() + " on " + source + " " + config);
+                }));
+            }
+        }
+        return cells;
     }
 
     /** The same plan, with every table scan reading a colfile. */

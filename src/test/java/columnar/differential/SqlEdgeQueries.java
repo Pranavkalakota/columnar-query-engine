@@ -139,5 +139,16 @@ final class SqlEdgeQueries {
         "SELECT DISTINCT u_s FROM t JOIN u ON t_n = u_n WHERE t_k < 3",
         "SELECT t_id, u_id FROM t JOIN u ON u_n = t_n ORDER BY t_id, u_id LIMIT 20 -- ordered",
         "SELECT t_k, count(*), avg(u_w) FROM u JOIN t ON t_n = u_n GROUP BY t_k ORDER BY t_k -- ordered",
+        // Constant predicates, which the optimizer folds away.
+        "SELECT count(*) FROM t WHERE 1 = NULL",
+        "SELECT t_id FROM t WHERE t_k > 0 AND 2 < NULL",
+        "SELECT t_id FROM t WHERE 1 = 0 OR t_k = 3",
+        "SELECT count(*), sum(t_v) FROM t WHERE 1 = 0",
+        "SELECT t_k, count(*) FROM t GROUP BY t_k HAVING 1 = 0",
+        "SELECT count(*) FROM t HAVING 1 = 0",
+        "SELECT count(*) FROM t HAVING 1 = 1",
+        "SELECT t_id, u_id FROM t JOIN u ON t_n = u_n WHERE NULL IS NULL AND t_id < 10",
+        "SELECT t_id, u_id FROM t JOIN u ON t_n = u_n WHERE 1 = 0",
+        "SELECT t_id FROM t WHERE t_k + (2 * 3) > 10 - 1",
     };
 }

@@ -63,17 +63,16 @@ class RandomSqlTest {
             return;
         }
         for (EngineKind kind : EngineKind.values()) {
-            for (int batch : new int[] {7, 1024}) {
+            for (ExecConfig config : OptimizerVariants.of(kind)) {
                 QueryResult result;
                 try {
-                    result = new Engine().execute(Binder.bind(sql, catalog).plan(),
-                            ExecConfig.of(kind).batchSize(batch));
+                    result = new Engine().execute(Binder.bind(sql, catalog).plan(), config);
                 } catch (RuntimeException e) {
-                    fail(kind + " failed on: " + sql, e);
+                    fail(config + " failed on: " + sql, e);
                     return;
                 }
                 var diff = new ResultComparator().compare(expected, ResultTable.of(result), generator.ordered());
-                assertTrue(diff.isEmpty(), kind + " batch " + batch + " on " + sql + ": " + diff.orElse(""));
+                assertTrue(diff.isEmpty(), config + " on " + sql + ": " + diff.orElse(""));
             }
         }
     }

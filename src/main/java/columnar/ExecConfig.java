@@ -71,6 +71,11 @@ public record ExecConfig(EngineKind engine, int batchSize, int threads, boolean 
         return new ExecConfig(engine, batchSize, threads, zoneMaps, off);
     }
 
+    /** Exactly these rules off, the rest on. */
+    public ExecConfig withRulesOff(Set<String> off) {
+        return new ExecConfig(engine, batchSize, threads, zoneMaps, off);
+    }
+
     public ExecConfig optimizer(boolean on) {
         return new ExecConfig(engine, batchSize, threads, zoneMaps, on ? Set.of() : Set.copyOf(Optimizer.names()));
     }

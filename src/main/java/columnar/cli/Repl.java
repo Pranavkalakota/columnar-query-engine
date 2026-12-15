@@ -149,11 +149,7 @@ public final class Repl {
     }
 
     private ExecConfig config(EngineKind engine) {
-        ExecConfig config = ExecConfig.of(engine).batchSize(batchSize);
-        for (String rule : rulesOff) {
-            config = config.rule(rule, false);
-        }
-        return config;
+        return ExecConfig.of(engine).batchSize(batchSize).withRulesOff(rulesOff);
     }
 
     private void rule(String[] words) {

@@ -55,11 +55,11 @@ class SqlOracleTest {
         ResultTable expected = oracle.query(sql);
         boolean ordered = sql.contains("-- ordered");
         for (EngineKind kind : EngineKind.values()) {
-            for (int batch : new int[] {7, 1024}) {
+            for (ExecConfig config : OptimizerVariants.of(kind)) {
                 var plan = Binder.bind(sql, catalog).plan();
-                QueryResult result = new Engine().execute(plan, ExecConfig.of(kind).batchSize(batch));
+                QueryResult result = new Engine().execute(plan, config);
                 var diff = new ResultComparator().compare(expected, ResultTable.of(result), ordered);
-                assertTrue(diff.isEmpty(), kind + " batch " + batch + ": " + diff.orElse(""));
+                assertTrue(diff.isEmpty(), config + ": " + diff.orElse(""));
             }
         }
     }

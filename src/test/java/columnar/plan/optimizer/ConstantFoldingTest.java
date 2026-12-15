@@ -77,6 +77,15 @@ class ConstantFoldingTest {
     }
 
     @Test
+    void nullFilterKeepsNothing() {
+        InMemoryTable table = InMemoryTable.of(Schema.of(Field.of("x", DataType.INT64)), List.of());
+        Plan plan = Plan.scan(table).filter(Expr.lit(1).binary(BinaryOp.EQUAL, Expr.nul(DataType.INT64)));
+        Plan.Scan empty = (Plan.Scan) new ConstantFolding().apply(plan);
+        assertEquals(0, empty.table().rowCount());
+        assertEquals(table.schema().names(), empty.schema().names());
+    }
+
+    @Test
     void falseFilterReadsZeroBytes(@TempDir Path dir) throws IOException {
         Schema schema = Schema.of(Field.of("v", DataType.INT64));
         VectorBatch batch = VectorBatch.allocate(schema, 500);
