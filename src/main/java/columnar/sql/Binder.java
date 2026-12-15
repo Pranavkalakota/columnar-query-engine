@@ -12,7 +12,6 @@ import columnar.types.DataType;
 import columnar.types.Field;
 import columnar.types.Schema;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
@@ -32,8 +31,8 @@ public final class Binder {
     private record Source(String alias, InMemoryTable table, Ast.TableRef ref, List<String> internal) {
     }
 
-    /** A WHERE or ON conjunct, translated, with the tables it reads. */
-    private record Conjunct(Node node, Expr expr, Set<Integer> sources) {
+    /** A WHERE or ON conjunct, translated. */
+    private record Conjunct(Node node, Expr expr) {
     }
 
     private final Catalog catalog;
@@ -119,7 +118,7 @@ public final class Binder {
         return scan.project(source.internal(), names.stream().<Expr>map(Expr::col).toList());
     }
 
-    /** Pushes single-table conjuncts down, joins on equalities, filters the rest. */
+    /** Joins on equalities and filters the rest above; the optimizer pushes them down. */
     private Plan joinAll(Ast.Select select) {
         List<Node> nodes = new ArrayList<>();
         split(select.where(), nodes);
@@ -134,23 +133,10 @@ public final class Binder {
         }
         Schema combined = Schema.of(all);
         List<Conjunct> pending = new ArrayList<>();
-        List<Expr> pushed = new ArrayList<>(Collections.nCopies(sources.size(), (Expr) null));
         for (Node node : nodes) {
             Expr expr = translate(node, combined, n -> null);
             requireBoolean(expr, combined, node);
-            Set<Integer> read = new LinkedHashSet<>();
-            columns(expr, read);
-            if (read.size() == 1) {
-                int only = read.iterator().next();
-                pushed.set(only, pushed.get(only) == null ? expr : pushed.get(only).binary(BinaryOp.AND, expr));
-            } else {
-                pending.add(new Conjunct(node, expr, read));
-            }
-        }
-        for (int i = 0; i < plans.size(); i++) {
-            if (pushed.get(i) != null) {
-                plans.set(i, plans.get(i).filter(pushed.get(i)));
-            }
+            pending.add(new Conjunct(node, expr));
         }
         Set<Integer> joined = new LinkedHashSet<>(List.of(0));
         Plan plan = plans.get(0);
@@ -226,30 +212,6 @@ public final class Binder {
             split(b.right(), out);
         } else if (node != null) {
             out.add(node);
-        }
-    }
-
-    /** Collects which FROM tables an expression reads. */
-    private void columns(Expr expr, Set<Integer> out) {
-        switch (expr) {
-            case Expr.ColumnRef c -> out.add(sourceOf.get(c.name().toLowerCase(Locale.ROOT)));
-            case Expr.Literal l -> { }
-            case Expr.Unary u -> columns(u.input(), out);
-            case Expr.Binary b -> {
-                columns(b.left(), out);
-                columns(b.right(), out);
-            }
-            case Expr.Case c -> {
-                c.whens().forEach(w -> {
-                    columns(w.condition(), out);
-                    columns(w.value(), out);
-                });
-                if (c.otherwise() != null) {
-                    columns(c.otherwise(), out);
-                }
-            }
-            case Expr.In in -> columns(in.input(), out);
-            case Expr.Like like -> columns(like.input(), out);
         }
     }
 

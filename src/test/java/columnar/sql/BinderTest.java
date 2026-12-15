@@ -85,17 +85,16 @@ class BinderTest {
     }
 
     @Test
-    @DisplayName("one-table conditions filter that table's scan once, below the join")
-    void pushesFiltersBelowJoins() {
+    @DisplayName("equalities become join keys; every other condition waits above the join")
+    void leavesFiltersAboveJoins() {
         Plan plan = Binder.bind("SELECT t_id FROM t, u WHERE t_id = u_id AND t_k > 1 AND u_n < 5 AND t_k < u_n AND t_k < 9",
                 CATALOG).plan();
         while (!(plan instanceof Plan.Filter f && f.input() instanceof Plan.Join)) {
             plan = ((Plan.Project) plan).input();
         }
         Plan.Join join = (Plan.Join) ((Plan.Filter) plan).input();
-        assertEquals("(t_k < u_n)", ((Plan.Filter) plan).predicate().toString());
-        assertEquals("((t_k > 1) AND (t_k < 9))", ((Plan.Filter) join.probe()).predicate().toString());
-        assertEquals("(u_n < 5)", ((Plan.Filter) join.build()).predicate().toString());
+        assertEquals("((((t_k > 1) AND (u_n < 5)) AND (t_k < u_n)) AND (t_k < 9))",
+                ((Plan.Filter) plan).predicate().toString());
         assertEquals(List.of("t_id"), join.probeKeys());
         assertEquals(List.of("u_id"), join.buildKeys());
     }
