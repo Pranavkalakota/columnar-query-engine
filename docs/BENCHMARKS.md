@@ -25,6 +25,7 @@ java -Xms4g -Xmx4g -XX:+AlwaysPreTouch \
 # or columnar.bench.SortBenchmark data/sf0.1 5 11, plus a limit for TopN
 # or columnar.bench.Q3Benchmark data/sf0.1 8 15
 # or columnar.bench.Q12Q14Benchmark data/sf0.1 Q12 8 15 (or Q14)
+# or columnar.bench.OptimizerBenchmark data/sf1 5 9, with -Xms12g -Xmx12g
 ```
 
 ## The harness settles between engines, and it mattered
@@ -346,6 +347,40 @@ The file is 379 MB against 732 MB of `.tbl` text, written in 3.3 s.
 - Q6 names 4 of 16 columns and reads 69.1 of 379.7 MB, 5.5x less. Measured 2026-12-07.
 - Zone maps skip 0 of 46 row groups, since `lineitem` is not sorted by ship date.
 - This counts bytes read, not time.
+
+## Optimizer rules, scale factor 1
+
+`columnar.bench.OptimizerBenchmark` binds each TPC-H query from its SQL text
+and times it on `VECTOR` with all rules on, all off, and each rule off alone.
+5 warmups, 9 measured runs, `-Xms12g -Xmx12g`, Apple M4 Pro, measured
+2026-12-15. It refuses to print unless every setting returns the same rows.
+
+| Query | all on | all off | `fold` off | `pushdown` off | `buildside` off | `prune` off |
+|---|---:|---:|---:|---:|---:|---:|
+| Q1 | 315.2 ms | 316.0 | 315.5 | 316.0 | 316.2 | 316.8 |
+| Q3 | 77.7 ms | 3,894.4 | 81.6 | 449.9 | 183.7 | 164.1 |
+| Q6 | 22.8 ms | 23.3 | 23.2 | 22.8 | 22.8 | 22.5 |
+| Q12 | 98.7 ms | 1,649.5 | 94.3 | 438.4 | 94.7 | 110.3 |
+| Q14 | 28.6 ms | 1,546.5 | 27.5 | 297.6 | 27.0 | 80.9 |
+
+- Q3 with no rules is 50x slower: every join carries all columns of all rows.
+- Pushdown is worth 5.8x on Q3, 4.4x on Q12 and 10.4x on Q14.
+- Building from the smaller side is worth 2.4x on Q3: SQL lists customer first, so unswapped it builds the orders.
+- Pruning is worth 2.1x on Q3 and 2.8x on Q14, from copying fewer columns through joins.
+- Q1 and Q6 read one table with every filter already on it, so no rule changes them.
+- Q12's and Q14's `fold` and `buildside` columns run the same plan as all on; the 4-6% is run-to-run spread.
+
+### Pruning, measured in bytes, from the colfile
+
+The same SQL over `lineitem.cqf`, whose scan reads every column unless pruned:
+
+| Query | prune on | prune off |
+|---|---:|---:|
+| Q6 | 66.6 ms, 72.5 MB | 565.5 ms, 398.1 MB |
+| Q1 | 466.1 ms, 90.5 MB | 858.8 ms, 398.1 MB |
+
+- Q6 reads 5.5x fewer bytes and runs 8.5x faster.
+- These are warm-cache numbers: the file was read just before, so the OS cache holds it.
 
 ## What this does and does not show
 
