@@ -56,7 +56,10 @@ Work in progress. What is in the repository so far:
 - A hand-written SQL lexer, parser and binder; errors give line and column
 - A SQL prompt with `EXPLAIN`, dot-commands and aligned result tables
 - Expressions without a vector kernel run row by row inside the vector plan
-- 211 hand-written and 1,000 random SQL queries checked against DuckDB
+- 221 hand-written and 1,000 random SQL queries checked against DuckDB
+- An optimizer: constant folding, predicate pushdown, column pruning, build side
+- Every optimizer rule switches off alone; results never change, on every query
+- `EXPLAIN` with estimated rows per operator, checked against golden files
 
 **Measured, at scale factor 0.1** (600,572 lineitem rows, in memory, single
 thread). TPC-H Q6, Q1, Q3, Q12 and Q14 run on all three engines, which agree on every
@@ -103,6 +106,11 @@ benchmark is about: the execution model.
 
 Speedups are reported against both row engines, not just the boxed one.
 
+**The optimizer, at scale factor 1** (`VECTOR`, from SQL): Q3 runs in 77.7 ms
+with every rule on and 3,894 ms with every rule off. Pushdown alone is worth
+5.8x on Q3 and 10.4x on Q14. Pruning cuts Q6's read from the colfile from
+398.1 MB to 72.5 MB. Details in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+
 ## Correctness approach
 
 DuckDB runs every test query as an oracle, in process over JDBC. A feature
@@ -111,13 +119,15 @@ without a differential test is not done.
 `EquivalenceMatrixTest` puts 21 queries, TPC-H Q1, Q3, Q6, Q12 and Q14 plus fifteen over
 synthetic tables full of NULLs, through all three engines at nine batch sizes
 (1, 2, 3, 7, 64, 1000, 1024, 1025, 65536), from memory and from a colfile with
-zone maps on and off: 1,701 cells, each checked against DuckDB. Most real bugs
+zone maps on and off, then again with all optimizer rules off and with each
+rule off alone: 2,646 cells, each checked against DuckDB. Most real bugs
 show up as one failing cell there rather than in a hand-written test.
 
-SQL gets the same treatment. `SqlOracleTest` binds 211 hand-written queries
+SQL gets the same treatment. `SqlOracleTest` binds 221 hand-written queries
 over random tables with NULLs and checks each against DuckDB on every engine,
-and every TPC-H query runs from its SQL text. `RandomSqlTest` adds 1,000
-generated queries per build; 20,000 have passed on every engine. The parser is fuzzed with random
+under every optimizer setting, and every TPC-H query runs from its SQL text.
+`RandomSqlTest` adds 1,000 generated queries per build; 20,000 have passed on
+every engine and every optimizer setting. The parser is fuzzed with random
 token soup and mutated TPC-H queries, which must parse or raise `SqlException`.
 
 ## Build
@@ -163,22 +173,26 @@ The grammar is `SELECT [DISTINCT] ... FROM` with comma joins or `[INNER] JOIN
 ... ON`, then `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY ... [NULLS FIRST|LAST]`
 and `LIMIT`. Expressions cover arithmetic, comparisons, `AND`/`OR`/`NOT`,
 `BETWEEN`, `IN`, `LIKE`, `IS [NOT] NULL`, `CASE`, `CAST` and
-`SUM`/`COUNT`/`AVG`/`MIN`/`MAX`. `EXPLAIN` prints the plan instead of running it.
+`SUM`/`COUNT`/`AVG`/`MIN`/`MAX`. `EXPLAIN` prints the optimized plan, with an
+estimated row count per operator, instead of running it.
 
 Dot-commands: `.tables`, `.schema <t>`, `.engine row|rowtuned|vector`,
-`.batch <n>`, `.timer on|off`, `.load tpch <dir>`, `.help`, `.quit`. The vector
+`.batch <n>`, `.timer on|off`, `.rule <name> on|off`, `.load tpch <dir>`,
+`.help`, `.quit`. The rules are `fold`, `pushdown`, `buildside` and `prune`. The vector
 engine refuses `DOUBLE` group keys; the prompt runs such a query on `rowtuned`
 and says so.
 
 ## Testing
 
 ```
-mvn test                                  # all 3,455 tests, about 40 seconds
-mvn test -Dtest=EquivalenceMatrixTest     # 21 queries x 81 configs vs DuckDB
+mvn test                                  # all 4,442 tests, about 50 seconds
+mvn test -Dtest=EquivalenceMatrixTest     # 21 queries x 126 configs vs DuckDB
 mvn test -Dtest='*OracleTest'             # semantics pinned to DuckDB
 mvn test -Dtest='Tpch*Test'               # TPC-H Q1, Q3, Q6, Q12, Q14 at SF0.01
 mvn test -Dtest='Lexer*,*Parser*,Binder*,Sql*,Repl*'  # the SQL frontend
 mvn test -Dtest=RandomSqlTest -Dsql.fuzz=20000  # 20,000 random queries
+mvn test -Dtest='columnar.plan.optimizer.*Test,ExplainGoldenTest'  # the optimizer
+mvn test -Dtest=ExplainGoldenTest -Dexplain.update=true  # rewrite EXPLAIN files
 ./demo.sh 1                               # every query at SF1 vs DuckDB
 ```
 
@@ -195,6 +209,7 @@ java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.Q12Q14Benchmark da
 java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.Q12Q14Benchmark data/sf0.1 Q14 8 15
 java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.SortBenchmark data/sf0.1 5 11
 java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.SortBenchmark data/sf0.1 5 11 10
+java -Xms12g -Xmx12g -XX:+AlwaysPreTouch -cp $CP columnar.bench.OptimizerBenchmark data/sf1 5 9
 ```
 
 Each prints the median, min and max per engine and refuses to print a speedup

@@ -478,12 +478,12 @@ unrelated to being row-at-a-time. It now reads the key alone and copies the
 row only on a match. A baseline that loses through carelessness makes the
 speedup a measurement of the carelessness.
 
-## The caller picks the build side
+## The smaller join input is built
 
-There is no optimizer, so a plan names which input is built and which is
-probed, and the smaller input should be built. Q3 builds the 3,111 matching
-customers, probes them with orders, then builds that 15,224-row result and
-probes it with lineitem.
+A hand-built plan names which input is built and which is probed. The
+`buildside` rule (below) swaps the two when the build side's estimate is
+larger, so Q3 from SQL builds the 3,111 matching customers, probes them with
+orders, then builds that result and probes it with lineitem.
 
 ## Every row operator reads values the same way
 
@@ -812,13 +812,13 @@ every engine at SF0.1 and SF1.
 - **`-9223372036854775808` is special-cased**, because its digits alone overflow
   a long before the minus sign is applied.
 - **Joins are planned from the `WHERE` clause.** `WHERE` and every `ON` are split
-  into `AND` conjuncts. A conjunct that reads one table becomes a single filter
-  directly on that table's scan. A column-equals-column conjunct between a
+  into `AND` conjuncts. A column-equals-column conjunct between a
   joined table and the next one becomes a hash-join key when both sides have
   the same hashable type; a `DOUBLE` equality stays a filter, since hashing
   doubles has the same problem as grouping by them. Tables join left-deep
   in `FROM` order, each new table as the build side, and whatever is left
-  filters the joined rows. There are no cross joins, so a table with no
+  filters the joined rows; the optimizer then pushes each conjunct down. There
+  are no cross joins, so a table with no
   equality linking it in is an error.
 - **Join keys must have the same type.** DuckDB would cast an `INTEGER` key to
   `BIGINT`; the hash table compares raw values, so a mixed-width equality is
@@ -905,3 +905,51 @@ first runs found three real gaps, all in the binder: `IN` lists with columns,
 - A failure message prints the seed and the SQL, so any divergence can be
   replayed alone. Six planted bugs were each caught by the default 1,000 seeds
   plus the hand-written suite.
+
+## The optimizer is four rules, each one switchable
+
+The binder produces a plan that is correct but naive: every scan reads every
+column, and every condition that is not a join key sits in one filter above
+the joins. `Optimizer` rewrites it with four rules, in this order:
+
+- **`fold`** evaluates every expression with no column in it, using the row
+  evaluator on an empty row, so a folded constant is exactly what the engines
+  would compute. `1/0` folds to `Infinity`, as at run time. An expression that
+  throws, such as negating `Long.MIN_VALUE`, stays unfolded and fails only if a
+  row reaches it. `x AND FALSE` becomes `FALSE` and `x OR TRUE` becomes `TRUE`,
+  which three-valued logic allows even when `x` is `NULL`.
+- **A filter that folds to `FALSE` or `NULL` becomes an empty table** with the
+  same schema, so nothing below it runs: `WHERE 1 = 0` over a colfile reads
+  zero bytes, which a test asserts. A `TRUE` filter disappears.
+- **`pushdown`** splits filters into conjuncts and moves each one as low as it
+  can go. It rewrites a conjunct through a projection by substituting the
+  projected expressions, and sends it to whichever join input has all its
+  columns. A filter directly on a colfile scan also prunes row groups by zone
+  map, so pushdown is what feeds the zone maps.
+- **Pushdown stops where moving a filter changes the answer.** It never passes
+  a `LIMIT`, which counts rows. It passes an aggregate only when the conjunct
+  reads group keys alone; one on an aggregate's output stays above. Nothing
+  passes an ungrouped aggregate, which yields one row even from no input. Every
+  join is inner, so there is no null-supplying side to protect yet.
+- **`buildside`** estimates both join inputs and swaps them when the build side
+  looks bigger. A projection restores the original column order, so nothing
+  above the join notices.
+- **Estimates are row counts from metadata times fixed guesses**: an equality
+  keeps a tenth, a range a third, `LIKE` a quarter. An aggregate keeps a tenth
+  and a join keeps its larger input. They are rough, and only used to compare
+  the two inputs of a join and to print in `EXPLAIN`.
+- **`prune`** walks the plan from the top, carrying the columns the parent
+  reads. Filters, sort keys, group keys and join keys add theirs, so a column
+  used only by `ORDER BY`, `GROUP BY` or `WHERE` is still read. Unused
+  projections and aggregates go. A scan keeps one column even when nothing
+  reads it, because `count(*)` still needs the row count.
+- **Every rule is off-able** through `ExecConfig.rule(name, false)` or `.rule`
+  in the prompt. `SqlOracleTest`, `RandomSqlTest` and the equivalence matrix run
+  every query with all rules on, all off, and each one off alone; all must
+  match DuckDB. Ten seeded bugs, one or more per rule, were each caught; the
+  one that first survived, a `NULL` filter keeping every row, added the
+  constant-predicate queries to `SqlEdgeQueries`.
+- **`EXPLAIN` prints the optimized plan with estimated rows**, and
+  `ExplainGoldenTest` compares eleven plans against files in
+  `src/test/resources/explain`. `-Dexplain.update=true` rewrites them, and the
+  diff is then the review.
