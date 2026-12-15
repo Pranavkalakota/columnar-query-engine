@@ -1,0 +1,4 @@
+Project #0 AS p_name, #1 AS s (~667 rows)
+  Project p_name AS #0, (p_size + 6) AS #1 (~667 rows)
+    Filter (p_size > 5) (~667 rows)
+      Scan part [p_name, p_size] (2,000 rows)

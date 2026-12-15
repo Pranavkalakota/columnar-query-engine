@@ -1,0 +1,5 @@
+Project #0 AS revenue (~1 rows)
+  Project #agg0 AS #0 (~1 rows)
+    Aggregate keys=[] [SUM((l_extendedprice * l_discount)) AS #agg0] (~1 rows)
+      Filter (((((l_shipdate >= DATE '1994-01-01') AND (l_shipdate < DATE '1995-01-01')) AND (l_discount >= 0.05)) AND (l_discount <= 0.07)) AND (l_quantity < 24)) (~248 rows)
+        Scan lineitem [l_quantity, l_extendedprice, l_discount, l_shipdate] (60,175 rows)

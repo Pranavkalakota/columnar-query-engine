@@ -1,0 +1,7 @@
+Project #0 AS l_returnflag, #1 AS n (~1,805 rows)
+  Sort [#1] (~1,805 rows)
+    Project l_returnflag AS #0, #agg0 AS #1 (~1,805 rows)
+      Filter (#agg0 > 100) (~1,805 rows)
+        Aggregate keys=[l_returnflag] [COUNT(*) AS #agg0] (~5,416 rows)
+          Filter (l_returnflag <> 'N') (~54,158 rows)
+            Scan lineitem [l_returnflag] (60,175 rows)

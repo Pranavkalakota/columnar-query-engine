@@ -1,0 +1,6 @@
+Project #0 AS l_returnflag, #1 AS l_linestatus, #2 AS sum_qty, #3 AS sum_base_price, #4 AS sum_disc_price, #5 AS sum_charge, #6 AS avg_qty, #7 AS avg_price, #8 AS avg_disc, #9 AS count_order (~2,006 rows)
+  Sort [#0, #1] (~2,006 rows)
+    Project l_returnflag AS #0, l_linestatus AS #1, #agg0 AS #2, #agg1 AS #3, #agg2 AS #4, #agg3 AS #5, #agg4 AS #6, #agg5 AS #7, #agg6 AS #8, #agg7 AS #9 (~2,006 rows)
+      Aggregate keys=[l_returnflag, l_linestatus] [SUM(l_quantity) AS #agg0, SUM(l_extendedprice) AS #agg1, SUM((l_extendedprice * (1 - l_discount))) AS #agg2, SUM(((l_extendedprice * (1 - l_discount)) * (1 + l_tax))) AS #agg3, AVG(l_quantity) AS #agg4, AVG(l_extendedprice) AS #agg5, AVG(l_discount) AS #agg6, COUNT(*) AS #agg7] (~2,006 rows)
+        Filter (l_shipdate <= DATE '1998-09-02') (~20,058 rows)
+          Scan lineitem [l_quantity, l_extendedprice, l_discount, l_tax, l_returnflag, l_linestatus, l_shipdate] (60,175 rows)

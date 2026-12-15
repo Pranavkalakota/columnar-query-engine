@@ -1,0 +1,7 @@
+Project #0 AS promo_revenue (~1 rows)
+  Project ((100.0 * #agg0) / #agg1) AS #0 (~1 rows)
+    Aggregate keys=[] [SUM((CASE WHEN (p_type LIKE 'PROMO%') THEN (l_extendedprice * (1 - l_discount)) ELSE 0 END)) AS #agg0, SUM((l_extendedprice * (1 - l_discount))) AS #agg1] (~1 rows)
+      HashJoin [l_partkey] = [p_partkey] (~6,686 rows)
+        Filter ((l_shipdate >= DATE '1995-09-01') AND (l_shipdate < DATE '1995-10-01')) (~6,686 rows)
+          Scan lineitem [l_partkey, l_extendedprice, l_discount, l_shipdate] (60,175 rows)
+        Scan part [p_partkey, p_type] (2,000 rows)

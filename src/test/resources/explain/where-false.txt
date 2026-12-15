@@ -1,0 +1,3 @@
+Project #0 AS l_orderkey (~0 rows)
+  Project l_orderkey AS #0 (~0 rows)
+    Empty [l_orderkey] (0 rows)
