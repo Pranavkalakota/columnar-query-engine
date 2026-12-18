@@ -123,6 +123,13 @@ final class ColumnChunkDecoder {
         }
         if (encoding == PLAIN) {
             Plain.read(in, leaf.physical(), out, rows, present);
+        } else if (encoding == RLE && out instanceof BooleanVector v) {
+            int length = in.getInt();
+            int[] bits = new int[present];
+            new RleBitPackedDecoder(in.array(), in.arrayOffset() + in.position(), length, 1).read(bits, 0, present);
+            for (int i = 0; i < present; i++) {
+                v.set(rows[i], bits[i] == 1);
+            }
         } else {
             requireEncoding(encoding, PLAIN_DICTIONARY, RLE_DICTIONARY);
             if (dictionary == null) {
