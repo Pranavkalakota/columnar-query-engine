@@ -39,12 +39,12 @@ public final class Catalog {
         return this;
     }
 
-    /** The in-memory table, or null when there is none by that name. */
+    /** The in-memory table by that name, or null. */
     public InMemoryTable table(String name) {
         return tables.get(name.toLowerCase(Locale.ROOT)) instanceof InMemoryTable t ? t : null;
     }
 
-    /** The file-backed table, or null when there is none by that name. */
+    /** The file-backed table by that name, or null. */
     public RowGroupFile file(String name) {
         return tables.get(name.toLowerCase(Locale.ROOT)) instanceof RowGroupFile f ? f : null;
     }
@@ -55,7 +55,7 @@ public final class Catalog {
         return t instanceof InMemoryTable m ? m.schema() : t instanceof RowGroupFile f ? f.schema() : null;
     }
 
-    /** Either kind's row count; -1 when there is no such table. */
+    /** Either kind's row count; -1 when there is none. */
     public long rowCount(String name) {
         Object t = tables.get(name.toLowerCase(Locale.ROOT));
         if (t instanceof RowGroupFile f) {
@@ -68,7 +68,7 @@ public final class Catalog {
         return t instanceof InMemoryTable m ? m.rowCount() : -1;
     }
 
-    /** The name a table or file was registered under, or null. */
+    /** The name a table or file was registered under. */
     public String nameOf(Object table) {
         for (Map.Entry<String, Object> e : tables.entrySet()) {
             if (e.getValue() == table) {

@@ -22,7 +22,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class ParquetReaderTest {
 
-    /** Every type, with NULLs at different rates, over several row groups. */
+    /** Every type, NULLs at different rates, several row groups. */
     static final String MIXED = "SELECT range AS id, CASE WHEN range % 7 = 0 THEN NULL ELSE range * 3 END AS a,"
             + " (range % 1000)::INTEGER AS b, CASE WHEN range % 5 = 0 THEN NULL ELSE range / 7.0 END AS c,"
             + " CASE WHEN range % 3 = 0 THEN NULL ELSE 'v' || (range % 50) END AS d, 'unique-' || range AS e,"

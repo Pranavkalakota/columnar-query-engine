@@ -14,7 +14,7 @@ final class Plain {
     private Plain() {
     }
 
-    /** Reads count values; value i goes to row rows[i] of out. */
+    /** Reads count values; value i goes to row rows[i]. */
     static void read(ByteBuffer in, int physical, ColumnVector out, int[] rows, int count) throws ParquetException {
         switch (out) {
             case IntVector v -> {
@@ -99,7 +99,7 @@ final class Plain {
         }
     }
 
-    /** Strings append in order, so NULLs fill the gaps up to row. */
+    /** Strings append in order, so NULLs fill gaps before row. */
     static void padNulls(StringVector v, int row) {
         while (v.rowCount() < row) {
             v.appendNull();

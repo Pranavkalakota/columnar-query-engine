@@ -6,7 +6,7 @@ import columnar.vector.VectorBatch;
 import java.io.IOException;
 import java.util.List;
 
-/** A file read a row group at a time: colfile or Parquet. */
+/** Colfile or Parquet, read one row group at a time. */
 public interface RowGroupFile extends AutoCloseable {
 
     Schema schema();
@@ -15,7 +15,7 @@ public interface RowGroupFile extends AutoCloseable {
 
     int rowCount(int group);
 
-    /** One chunk's zone map, or null when the file does not say. */
+    /** One chunk's zone map, or null when unknown. */
     ChunkStats stats(int group, int column);
 
     /** One row group, only the named columns. */

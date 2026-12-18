@@ -1,4 +1,4 @@
-"""Writes the pyarrow Parquet fixtures; run with pyarrow 21 to regenerate."""
+"""Writes the pyarrow fixtures; regenerate with pyarrow 21."""
 import datetime
 import math
 import pathlib

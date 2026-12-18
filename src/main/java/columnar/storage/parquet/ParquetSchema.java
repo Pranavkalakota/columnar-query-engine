@@ -6,7 +6,7 @@ import columnar.types.Schema;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Maps a flat Parquet schema onto engine types, or refuses clearly. */
+/** Maps flat Parquet schemas to engine types, or refuses them. */
 public final class ParquetSchema {
 
     static final int BOOLEAN = 0;
@@ -18,7 +18,7 @@ public final class ParquetSchema {
     private static final String[] PHYSICAL = {"BOOLEAN", "INT32", "INT64", "INT96", "FLOAT", "DOUBLE",
         "BYTE_ARRAY", "FIXED_LEN_BYTE_ARRAY"};
 
-    /** One column: its engine type, its stored type, and whether NULLs are allowed. */
+    /** One column: engine type, stored type, and whether NULLs allowed. */
     public record Leaf(String name, DataType type, int physical, boolean optional) {
     }
 

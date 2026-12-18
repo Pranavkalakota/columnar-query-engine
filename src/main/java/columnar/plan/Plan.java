@@ -23,7 +23,7 @@ public sealed interface Plan {
         return checked(new Scan(table, List.of(columns)));
     }
 
-    /** Reads an open colfile or Parquet file, which must outlive the query. */
+    /** Reads an open file, which must outlive the query. */
     static Plan scan(RowGroupFile file, String... columns) {
         return checked(new FileScan(file, List.of(columns)));
     }

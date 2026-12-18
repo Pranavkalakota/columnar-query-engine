@@ -17,7 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Files from a second writer: v2 pages, dictionary fallback, NaN statistics. */
+/** pyarrow files: v2 pages, dictionary fallback, NaN statistics. */
 class PyarrowFixtureTest {
 
     private static final String[] QUERIES = {

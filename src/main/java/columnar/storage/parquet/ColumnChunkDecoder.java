@@ -100,14 +100,14 @@ final class ColumnChunkDecoder {
         }
     }
 
-    /** Flat columns have one definition level: 1 is a value, 0 is NULL. */
+    /** Flat columns: definition level 1 is a value, 0 NULL. */
     private static int[] levels(byte[] buf, int offset, int length, int values) throws ParquetException {
         int[] defs = new int[values];
         new RleBitPackedDecoder(buf, offset, length, 1).read(defs, 0, values);
         return defs;
     }
 
-    /** Places the page's values at the rows its levels mark present. */
+    /** Puts the page's values on rows its levels mark present. */
     private void values(int encoding, ByteBuffer in, int[] defs, int values) throws ParquetException {
         if (row + values > out.capacity()) {
             throw new ParquetException("column " + leaf.name() + " has more values than its row group has rows");
