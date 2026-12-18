@@ -18,6 +18,7 @@
     <junit.version>5.14.4</junit.version>
     <jqwik.version>1.10.2</jqwik.version>
     <duckdb.version>1.5.6.0</duckdb.version>
+    <snappy.version>1.1.10.5</snappy.version>
   </properties>
 
   <dependencyManagement>
@@ -33,6 +34,12 @@
   </dependencyManagement>
 
   <dependencies>
+    <!-- Parquet's usual codec; the only runtime dependency. -->
+    <dependency>
+      <groupId>org.xerial.snappy</groupId>
+      <artifactId>snappy-java</artifactId>
+      <version>${snappy.version}</version>
+    </dependency>
     <!-- Test only. DuckDB is the correctness oracle; it must never be on the
          engine's runtime path. -->
     <dependency>
