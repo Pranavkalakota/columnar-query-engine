@@ -92,10 +92,10 @@ public final class ParquetReader implements RowGroupFile {
         return VectorBatch.wrap(projected, vectors, rows);
     }
 
-    /** Statistics are not read yet, so no group is skipped. */
     @Override
     public ChunkStats stats(int group, int column) {
-        return null;
+        return ParquetStats.of(meta.rowGroups().get(group).columns().get(column).statistics(),
+                leaves.get(column).physical(), rowCount(group));
     }
 
     @Override
