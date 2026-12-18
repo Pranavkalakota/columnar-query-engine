@@ -8,14 +8,16 @@ import columnar.catalog.Catalog;
 import columnar.plan.optimizer.Optimizer;
 import columnar.sql.Binder;
 import columnar.sql.SqlException;
-import columnar.storage.InMemoryTable;
+import columnar.storage.parquet.ParquetReader;
 import columnar.tpch.TpchLoader;
 import columnar.types.Field;
+import columnar.types.Schema;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
@@ -122,6 +124,7 @@ public final class Repl {
             }
             case ".help" -> out.println("""
                     .load tpch <dir>   load the TPC-H .tbl files in a directory
+                    .load parquet <file> <name>  scan a Parquet file as a table
                     .tables            list tables
                     .schema <table>    show a table's columns
                     .engine <kind>     row, rowtuned or vector
@@ -129,8 +132,8 @@ public final class Repl {
                     .timer on|off      print each query's run time
                     .rule <name> on|off switch an optimizer rule; .rule lists them
                     .quit              leave""");
-            case ".tables" -> catalog.names().forEach(n -> out.printf("%-10s %,d rows%n", n,
-                    catalog.table(n).rowCount()));
+            case ".tables" -> catalog.names().forEach(n -> out.printf("%-10s %,d rows%s%n", n,
+                    catalog.rowCount(n), catalog.file(n) == null ? "" : ", file-backed"));
             case ".schema" -> schema(words);
             case ".engine" -> engine(words);
             case ".batch" -> batch(words);
@@ -167,12 +170,12 @@ public final class Repl {
     }
 
     private void schema(String[] words) {
-        InMemoryTable table = words.length == 2 ? catalog.table(words[1]) : null;
-        if (table == null) {
+        Schema schema = words.length == 2 ? catalog.schema(words[1]) : null;
+        if (schema == null) {
             out.println("Error: usage: .schema <table>, one of " + catalog.names());
             return;
         }
-        for (Field field : table.schema().fields()) {
+        for (Field field : schema.fields()) {
             out.printf("  %-18s %s%n", field.name(), field.type());
         }
     }
@@ -202,8 +205,19 @@ public final class Repl {
     }
 
     private void load(String[] words) {
+        if (words.length == 4 && words[1].equalsIgnoreCase("parquet")) {
+            try {
+                catalog.register(words[3], ParquetReader.open(Path.of(words[2])));
+                out.printf("loaded %s: %,d rows from %s%n", words[3], catalog.rowCount(words[3]), words[2]);
+            } catch (NoSuchFileException e) {
+                out.println("Error: could not load " + words[2] + ": no such file");
+            } catch (IOException | RuntimeException e) {
+                out.println("Error: could not load " + words[2] + ": " + e.getMessage());
+            }
+            return;
+        }
         if (words.length != 3 || !words[1].equalsIgnoreCase("tpch")) {
-            out.println("Error: usage: .load tpch <dir>");
+            out.println("Error: usage: .load tpch <dir> or .load parquet <file> <name>");
             return;
         }
         try {
@@ -211,7 +225,7 @@ public final class Repl {
             if (loaded.isEmpty()) {
                 out.println("Error: no TPC-H .tbl files in " + words[2]);
             }
-            loaded.forEach(n -> out.printf("loaded %s: %,d rows%n", n, catalog.table(n).rowCount()));
+            loaded.forEach(n -> out.printf("loaded %s: %,d rows%n", n, catalog.rowCount(n)));
         } catch (IOException | RuntimeException e) {
             out.println("Error: could not load " + words[2] + ": " + e.getMessage());
         }

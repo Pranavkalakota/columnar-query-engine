@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import columnar.catalog.Catalog;
+import columnar.differential.DuckDbOracle;
 import columnar.tpch.TpchData;
 import columnar.tpch.TpchPlans;
 import java.io.BufferedReader;
@@ -113,5 +114,25 @@ class ReplTest {
         assertTrue(out.contains("engine: row"), out);
         assertTrue(out.contains(" ms on row\n"), out);
         assertEquals(1, out.split("Run time: ", -1).length - 1, out);
+    }
+
+    @Test
+    @DisplayName(".load parquet scans a file as a table, with zone maps in EXPLAIN")
+    void loadParquet() throws IOException {
+        Path file = dir.resolve("nums.parquet");
+        try (DuckDbOracle duck = DuckDbOracle.inMemory()) {
+            duck.execute("COPY (SELECT range AS n, 'x' || range AS s FROM range(10000)) TO '"
+                    + DuckDbOracle.quote(file) + "' (FORMAT PARQUET, ROW_GROUP_SIZE 2048)");
+        }
+        String out = run(".load parquet " + file + " nums\n.tables\n.schema nums\n"
+                + "SELECT count(*) AS c, max(s) AS m FROM nums WHERE n >= 9990;\n"
+                + "EXPLAIN SELECT s FROM nums WHERE n = 5;\n.load parquet " + dir + "/missing.parquet x\n");
+        assertTrue(out.contains("loaded nums: 10,000 rows from " + file), out);
+        assertTrue(out.contains("nums       10,000 rows, file-backed"), out);
+        assertTrue(out.contains("  s                  VARCHAR"), out);
+        assertTrue(out.contains("| 10 | x9999 |"), out);
+        assertTrue(out.contains("Filter, zone maps (n = 5)"), out);
+        assertTrue(out.contains("FileScan nums 2 columns (10,000 rows)"), out);
+        assertTrue(out.contains("Error: could not load " + dir + "/missing.parquet: no such file"), out);
     }
 }

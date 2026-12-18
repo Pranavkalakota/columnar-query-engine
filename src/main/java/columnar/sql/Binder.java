@@ -7,7 +7,6 @@ import columnar.expr.BinaryOp;
 import columnar.expr.Expr;
 import columnar.plan.Plan;
 import columnar.sql.Ast.Node;
-import columnar.storage.InMemoryTable;
 import columnar.types.DataType;
 import columnar.types.Field;
 import columnar.types.Schema;
@@ -28,7 +27,7 @@ public final class Binder {
     }
 
     /** One FROM table; internal names are unique across the query. */
-    private record Source(String alias, InMemoryTable table, Ast.TableRef ref, List<String> internal) {
+    private record Source(String alias, Plan base, Schema schema, Ast.TableRef ref, List<String> internal) {
     }
 
     /** A WHERE or ON conjunct, translated. */
@@ -86,32 +85,34 @@ public final class Binder {
         select.joins().forEach(j -> refs.add(j.table()));
         Map<String, Integer> counts = new HashMap<>();
         for (Ast.TableRef ref : refs) {
-            InMemoryTable table = catalog.table(ref.name());
-            if (table == null) {
+            Schema schema = catalog.schema(ref.name());
+            if (schema == null) {
                 throw SqlException.at(ref.pos(), "unknown table '" + ref.name() + "'");
             }
             String alias = ref.alias() == null ? ref.name() : ref.alias();
             if (sources.stream().anyMatch(s -> s.alias().equalsIgnoreCase(alias))) {
                 throw SqlException.at(ref.pos(), "table name '" + alias + "' is used twice; give one an alias");
             }
-            sources.add(new Source(alias, table, ref, List.of()));
-            table.schema().names().forEach(n -> counts.merge(n.toLowerCase(Locale.ROOT), 1, Integer::sum));
+            Plan base = catalog.file(ref.name()) != null ? Plan.scan(catalog.file(ref.name()))
+                    : Plan.scan(catalog.table(ref.name()));
+            sources.add(new Source(alias, base, schema, ref, List.of()));
+            schema.names().forEach(n -> counts.merge(n.toLowerCase(Locale.ROOT), 1, Integer::sum));
         }
         for (int i = 0; i < sources.size(); i++) {
             Source s = sources.get(i);
             List<String> internal = new ArrayList<>();
-            for (String name : s.table().schema().names()) {
+            for (String name : s.schema().names()) {
                 String unique = counts.get(name.toLowerCase(Locale.ROOT)) == 1 ? name : s.alias() + "." + name;
                 internal.add(unique);
                 sourceOf.put(unique.toLowerCase(Locale.ROOT), i);
             }
-            sources.set(i, new Source(s.alias(), s.table(), s.ref(), List.copyOf(internal)));
+            sources.set(i, new Source(s.alias(), s.base(), s.schema(), s.ref(), List.copyOf(internal)));
         }
     }
 
     private Plan scan(Source source) {
-        Plan scan = Plan.scan(source.table());
-        List<String> names = source.table().schema().names();
+        Plan scan = source.base();
+        List<String> names = source.schema().names();
         if (names.equals(source.internal())) {
             return scan;
         }
@@ -226,7 +227,7 @@ public final class Binder {
             for (Source s : sources) {
                 if (star.table() == null || s.alias().equalsIgnoreCase(star.table())) {
                     found = true;
-                    List<String> names = s.table().schema().names();
+                    List<String> names = s.schema().names();
                     for (int i = 0; i < names.size(); i++) {
                         out.add(new Ast.SelectItem(new Ast.Column(s.alias(), names.get(i), star.pos()),
                                 s.internal().get(i)));
@@ -250,7 +251,7 @@ public final class Binder {
                 continue;
             }
             tableFound = true;
-            List<String> names = s.table().schema().names();
+            List<String> names = s.schema().names();
             for (int i = 0; i < names.size(); i++) {
                 if (names.get(i).equalsIgnoreCase(c.name())) {
                     hits.add(s.internal().get(i));
@@ -402,7 +403,7 @@ public final class Binder {
     }
 
     private boolean hasColumn(String name) {
-        return sources.stream().anyMatch(s -> s.table().schema().names().stream().anyMatch(name::equalsIgnoreCase));
+        return sources.stream().anyMatch(s -> s.schema().names().stream().anyMatch(name::equalsIgnoreCase));
     }
 
     private static int position(Ast.Literal l, int size, String where) {

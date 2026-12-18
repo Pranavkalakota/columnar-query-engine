@@ -21,11 +21,11 @@ import org.junit.jupiter.params.provider.MethodSource;
 /** Hand-written SQL, bound and run on every engine, against DuckDB. */
 class SqlOracleTest {
 
-    private static final Schema T = Schema.of(
+    static final Schema T = Schema.of(
             Field.of("t_id", DataType.INT64), Field.of("t_k", DataType.INT32),
             Field.of("t_g", DataType.VARCHAR), Field.of("t_d", DataType.DATE),
             Field.of("t_v", DataType.DOUBLE), Field.of("t_n", DataType.INT64));
-    private static final Schema U = Schema.of(
+    static final Schema U = Schema.of(
             Field.of("u_id", DataType.INT64), Field.of("u_n", DataType.INT64),
             Field.of("u_s", DataType.VARCHAR), Field.of("u_w", DataType.DOUBLE));
 

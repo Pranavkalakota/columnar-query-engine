@@ -26,7 +26,8 @@ public final class PlanPrinter {
                         .append(' ').append(s.columns().isEmpty() ? s.table().schema().size() + " columns" : s.columns())
                         .append(String.format(" (%,d rows)", s.table().rowCount())).append('\n');
             }
-            case Plan.FileScan f -> out.append("FileScan ").append(f.columns().isEmpty()
+            case Plan.FileScan f -> out.append("FileScan ").append(catalog.nameOf(f.file()) == null ? ""
+                    : catalog.nameOf(f.file()) + " ").append(f.columns().isEmpty()
                     ? f.file().schema().size() + " columns" : f.columns())
                     .append(String.format(" (%,d rows)", Estimates.rows(f))).append('\n');
             case Plan.Filter f -> line(out, (f.input() instanceof Plan.FileScan ? "Filter, zone maps "
