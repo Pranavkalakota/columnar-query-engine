@@ -12,7 +12,9 @@ import columnar.expr.Expr;
 import columnar.plan.Plan;
 import columnar.plan.optimizer.Optimizer;
 import columnar.storage.InMemoryTable;
+import columnar.storage.RowGroupFile;
 import columnar.storage.colfile.ColFileReader;
+import columnar.storage.parquet.ParquetReader;
 import columnar.storage.colfile.ColFileWriter;
 import columnar.storage.csv.DelimitedOptions;
 import columnar.tpch.TpchData;
@@ -69,10 +71,11 @@ class EquivalenceMatrixTest {
     private static InMemoryTable t;
     private static InMemoryTable u;
     private static InMemoryTable s;
-    private static final Map<InMemoryTable, ColFileReader> FILES = new IdentityHashMap<>();
+    private static final Map<InMemoryTable, RowGroupFile> FILES = new IdentityHashMap<>();
+    private static final Map<InMemoryTable, RowGroupFile> PARQUET = new IdentityHashMap<>();
 
     /** Where rows come from, and whether scans may prune. */
-    private enum Source { MEMORY, COLFILE, COLFILE_NO_ZONE_MAPS }
+    private enum Source { MEMORY, COLFILE, COLFILE_NO_ZONE_MAPS, PARQUET }
 
     record Query(String name, String sql, boolean ordered, Supplier<Plan> plan) {
     }
@@ -84,11 +87,36 @@ class EquivalenceMatrixTest {
         t = SyntheticTables.create(oracle, "t", T, T_ROWS, random);
         u = SyntheticTables.create(oracle, "u", U, U_ROWS, random);
         s = SyntheticTables.create(oracle, "s", S, 10_000, random);
+        parquet(t, "t");
+        parquet(u, "u");
+        parquet(s, "s");
+    }
+
+    /** DuckDB writes the oracle's copy of a table as Parquet. */
+    private static void parquet(InMemoryTable table, String name) {
+        Path path = dir.resolve(name + ".parquet");
+        oracle.execute("COPY " + name + " TO '" + DuckDbOracle.quote(path) + "' (FORMAT PARQUET, ROW_GROUP_SIZE "
+                + GROUP_ROWS + ")");
+        open(table, path);
+    }
+
+    private static void open(InMemoryTable table, Path path) {
+        try {
+            PARQUET.put(table, ParquetReader.open(path));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        if (!PARQUET.get(table).schema().toString().equals(table.schema().toString())) {
+            throw new IllegalStateException(path + " has schema " + PARQUET.get(table).schema());
+        }
     }
 
     @AfterAll
     static void close() throws IOException {
-        for (ColFileReader file : FILES.values()) {
+        for (RowGroupFile file : FILES.values()) {
+            file.close();
+        }
+        for (RowGroupFile file : PARQUET.values()) {
             file.close();
         }
         if (oracle != null) {
@@ -112,6 +140,10 @@ class EquivalenceMatrixTest {
         InMemoryTable orders = tbl(sf, "orders", TpchSchemas.ORDERS);
         InMemoryTable lineitem = tbl(sf, "lineitem", TpchSchemas.LINEITEM);
         InMemoryTable part = tbl(sf, "part", TpchSchemas.PART);
+        open(customer, sf.resolve("customer.parquet"));
+        open(orders, sf.resolve("orders.parquet"));
+        open(lineitem, sf.resolve("lineitem.parquet"));
+        open(part, sf.resolve("part.parquet"));
         return matrix(List.of(
                 new Query("TPC-H Q1", TpchPlans.Q1_SQL, true, () -> TpchPlans.q1(lineitem)),
                 new Query("TPC-H Q3", TpchPlans.Q3_SQL, true,
@@ -158,7 +190,12 @@ class EquivalenceMatrixTest {
                     if (expected[0] == null) {
                         expected[0] = oracle.query(query.sql());
                     }
-                    Plan plan = source == Source.MEMORY ? query.plan().get() : onFiles(query.plan().get());
+                    Plan plan = switch (source) {
+                        case MEMORY -> query.plan().get();
+                        case PARQUET -> onFiles(query.plan().get(), PARQUET::get);
+                        default -> onFiles(query.plan().get(), table -> FILES.computeIfAbsent(table,
+                                EquivalenceMatrixTest::file));
+                    };
                     assertMatches(expected[0], engine.execute(plan, config), query.ordered(),
                             query.name() + " on " + source + " " + config);
                 }));
@@ -167,18 +204,17 @@ class EquivalenceMatrixTest {
         return cells;
     }
 
-    /** The same plan, with every table scan reading a colfile. */
-    private static Plan onFiles(Plan plan) {
+    /** The same plan, with every table scan reading a file. */
+    private static Plan onFiles(Plan plan, Function<InMemoryTable, RowGroupFile> files) {
         return switch (plan) {
-            case Plan.Scan s -> new Plan.FileScan(FILES.computeIfAbsent(s.table(), EquivalenceMatrixTest::file),
-                    s.columns());
+            case Plan.Scan s -> new Plan.FileScan(files.apply(s.table()), s.columns());
             case Plan.FileScan s -> s;
-            case Plan.Filter f -> new Plan.Filter(onFiles(f.input()), f.predicate());
-            case Plan.Project p -> new Plan.Project(onFiles(p.input()), p.names(), p.expressions());
-            case Plan.Aggregation a -> new Plan.Aggregation(onFiles(a.input()), a.keys(), a.aggregates());
-            case Plan.Sort s -> new Plan.Sort(onFiles(s.input()), s.keys());
-            case Plan.Limit l -> new Plan.Limit(onFiles(l.input()), l.count());
-            case Plan.Join j -> new Plan.Join(onFiles(j.probe()), onFiles(j.build()), j.probeKeys(), j.buildKeys());
+            case Plan.Filter f -> new Plan.Filter(onFiles(f.input(), files), f.predicate());
+            case Plan.Project p -> new Plan.Project(onFiles(p.input(), files), p.names(), p.expressions());
+            case Plan.Aggregation a -> new Plan.Aggregation(onFiles(a.input(), files), a.keys(), a.aggregates());
+            case Plan.Sort s -> new Plan.Sort(onFiles(s.input(), files), s.keys());
+            case Plan.Limit l -> new Plan.Limit(onFiles(l.input(), files), l.count());
+            case Plan.Join j -> new Plan.Join(onFiles(j.probe(), files), onFiles(j.build(), files), j.probeKeys(), j.buildKeys());
         };
     }
 
