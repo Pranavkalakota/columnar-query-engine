@@ -37,7 +37,7 @@ def write(name, **options):
 
 
 write("v1-snappy-small-pages", data_page_size=512, row_group_size=400, compression="snappy")
-write("v2-snappy-fallback", data_page_version="2.0", data_page_size=1024, dictionary_pagesize_limit=256,
+write("v2-snappy-fallback", data_page_version="2.0", data_page_size=1024, dictionary_pagesize_limit=256, write_batch_size=64,
       row_group_size=600, compression="snappy")
 write("v2-gzip-plain", data_page_version="2.0", use_dictionary=False, row_group_size=N, compression="gzip")
 write("v1-uncompressed-stats", row_group_size=100, compression="none", write_statistics=True)
