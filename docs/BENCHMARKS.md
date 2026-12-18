@@ -26,6 +26,8 @@ java -Xms4g -Xmx4g -XX:+AlwaysPreTouch \
 # or columnar.bench.Q3Benchmark data/sf0.1 8 15
 # or columnar.bench.Q12Q14Benchmark data/sf0.1 Q12 8 15 (or Q14)
 # or columnar.bench.OptimizerBenchmark data/sf1 5 9, with -Xms12g -Xmx12g
+# or columnar.bench.ParquetBenchmark data/sf1/lineitem.parquet 5 9, with -Xms8g -Xmx8g
+#    and the test classpath from mvn dependency:build-classpath, for DuckDB
 ```
 
 ## The harness settles between engines, and it mattered
@@ -382,6 +384,35 @@ The same SQL over `lineitem.cqf`, whose scan reads every column unless pruned:
 - Q6 reads 5.5x fewer bytes and runs 8.5x faster.
 - These are warm-cache numbers: the file was read just before, so the OS cache holds it.
 
+## Parquet scan against DuckDB, scale factor 1
+
+`columnar.bench.ParquetBenchmark` reads DuckDB's SF1 `lineitem.parquet`
+(6,001,215 rows, 49 row groups, Snappy, 209.9 MB) with this reader and with
+DuckDB's, through the same SQL. 5 warmups, 9 measured runs, `-Xms8g -Xmx8g`,
+Apple M4 Pro, hot cache, measured 2026-12-17. It refuses to print unless both
+return the same rows.
+
+| Workload | this reader | DuckDB, 1 thread | DuckDB, 12 threads | DuckDB 1 thread is |
+|---|---:|---:|---:|---:|
+| `sum(l_quantity)` | 22.3 ms | 8.6 ms | 3.7 ms | 2.6x faster |
+| `min` of all 16 columns | 1,323.5 ms | 425.5 ms | 53.5 ms | 3.1x faster |
+| TPC-H Q6 | 108.6 ms | 59.4 ms | 9.3 ms | 1.8x faster |
+| TPC-H Q1 | 505.3 ms | 218.3 ms | 30.0 ms | 2.3x faster |
+
+Decoding alone, with no operators above it:
+
+| Columns | median | rows/s | compressed MB/s |
+|---|---:|---:|---:|
+| all 16 | 772.9 ms | 7.8 M | 270 |
+| `l_quantity` | 20.8 ms | 288 M | 218 |
+
+- Against single-threaded DuckDB this is 1.8x to 3.1x slower, inside the PRD's "within roughly 5x".
+- Against DuckDB on all 12 cores it is 6x to 25x slower; this engine is single-threaded until Phase 9.
+- Strings are the bottleneck: `l_comment` alone takes 108 ms of the 509 ms its columns take one by one.
+- A dictionary string is copied into every row it appears in; DuckDB keeps dictionary vectors.
+- All 16 columns together take 773 ms against 509 ms one at a time; the gap is allocation and GC.
+- Q6 reads 4 of 16 columns and skips no row group: `lineitem` is not sorted by ship date.
+
 ## What this does and does not show
 
 It shows what **batch-at-a-time execution with compiled kernels** buys over a
@@ -402,5 +433,5 @@ Two more things help the vectorized engine on Q6, and are worth naming:
 - `lineitem` has no nulls, so every kernel takes its no-null fast path.
 
 Not yet measured: any SF1 speedup other than Q6, cold cache, multiple threads, a
-comparison against DuckDB's own execution time, outer or semi joins, or a sort
+comparison against DuckDB's own execution time outside Parquet scans, outer or semi joins, or a sort
 or join build side large enough to need spilling.
