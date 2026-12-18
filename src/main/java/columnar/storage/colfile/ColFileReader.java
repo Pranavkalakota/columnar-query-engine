@@ -1,5 +1,6 @@
 package columnar.storage.colfile;
 
+import columnar.storage.RowGroupFile;
 import columnar.types.Schema;
 import columnar.vector.ColumnVector;
 import columnar.vector.VectorBatch;
@@ -15,7 +16,7 @@ import java.util.List;
 import java.util.zip.CRC32C;
 
 /** Reads chosen column chunks of a colfile by position. */
-public final class ColFileReader implements AutoCloseable {
+public final class ColFileReader implements RowGroupFile {
 
     private static final int TAIL = 8;
 
@@ -91,6 +92,11 @@ public final class ColFileReader implements AutoCloseable {
 
     public ChunkMeta chunk(int group, int column) {
         return footer.groups().get(group).chunks().get(column);
+    }
+
+    @Override
+    public ChunkStats stats(int group, int column) {
+        return chunk(group, column).stats();
     }
 
     /** Chunk bytes read so far: the projection pushdown measure. */

@@ -167,4 +167,22 @@ class ZoneMapTest {
         assertTrue(pruned > 70_000, "pruning must actually skip groups, skipped " + pruned);
         assertTrue(matchedRows > 4_000_000, "predicates must match rows, matched " + matchedRows);
     }
+
+    @Test
+    @DisplayName("a chunk with no statistics is never skipped while any row matches")
+    void unknownStatsNeverPrune() {
+        Random random = new Random(20261217L);
+        VectorBatch batch = data(random);
+        BatchRow row = new BatchRow(batch);
+        for (int trial = 0; trial < 2_000; trial++) {
+            Expr p = predicate(random, 0);
+            RowEvaluator evaluator = new RowEvaluator(p, SCHEMA);
+            boolean matches = false;
+            for (int r = 0; r < batch.rowCount() && !matches; r++) {
+                row.position(r);
+                matches = Boolean.TRUE.equals(evaluator.evaluate(row));
+            }
+            assertTrue(!matches || ZoneMaps.mayMatch(p, SCHEMA, c -> null, batch.rowCount()), p.toString());
+        }
+    }
 }

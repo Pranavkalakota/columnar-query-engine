@@ -41,6 +41,7 @@ public final class ZoneMaps {
         return switch (e) {
             case Expr.Literal l when l.value() instanceof Boolean b -> new Outcomes(b, !b, false);
             case Expr.Literal l when l.value() == null -> ONLY_NULL;
+            case Expr.ColumnRef c when c.type(schema) == DataType.BOOLEAN && stats(c) == null -> ANY;
             case Expr.ColumnRef c when c.type(schema) == DataType.BOOLEAN -> {
                 ChunkStats s = stats(c);
                 yield new Outcomes(Boolean.TRUE.equals(s.max()), Boolean.FALSE.equals(s.min()), s.nullCount() > 0);
@@ -62,6 +63,7 @@ public final class ZoneMaps {
     private Outcomes isNull(Expr x) {
         return switch (x) {
             case Expr.Literal l -> new Outcomes(l.value() == null, l.value() != null, false);
+            case Expr.ColumnRef c when stats(c) == null -> new Outcomes(true, true, false);
             case Expr.ColumnRef c -> {
                 int nulls = stats(c).nullCount();
                 yield new Outcomes(nulls > 0, nulls < rows, false);
@@ -100,6 +102,9 @@ public final class ZoneMaps {
             return ANY;
         }
         ChunkStats s = stats(c);
+        if (s == null) {
+            return literal.value() == null ? ONLY_NULL : ANY;
+        }
         if (literal.value() == null || s.nullCount() >= rows) {
             return ONLY_NULL;
         }

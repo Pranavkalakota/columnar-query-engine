@@ -4,7 +4,7 @@ import columnar.exec.agg.Aggregate;
 import columnar.exec.sort.SortKey;
 import columnar.expr.Expr;
 import columnar.storage.InMemoryTable;
-import columnar.storage.colfile.ColFileReader;
+import columnar.storage.RowGroupFile;
 import columnar.types.DataType;
 import columnar.types.Field;
 import columnar.types.Schema;
@@ -23,8 +23,8 @@ public sealed interface Plan {
         return checked(new Scan(table, List.of(columns)));
     }
 
-    /** Reads an open colfile, which must outlive the query. */
-    static Plan scan(ColFileReader file, String... columns) {
+    /** Reads an open colfile or Parquet file, which must outlive the query. */
+    static Plan scan(RowGroupFile file, String... columns) {
         return checked(new FileScan(file, List.of(columns)));
     }
 
@@ -83,7 +83,7 @@ public sealed interface Plan {
         }
     }
 
-    record FileScan(ColFileReader file, List<String> columns) implements Plan {
+    record FileScan(RowGroupFile file, List<String> columns) implements Plan {
         public FileScan {
             columns = List.copyOf(columns);
         }

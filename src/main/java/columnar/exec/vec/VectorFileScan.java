@@ -2,7 +2,7 @@ package columnar.exec.vec;
 
 import columnar.expr.Expr;
 import columnar.storage.Rechunk;
-import columnar.storage.colfile.ColFileReader;
+import columnar.storage.RowGroupFile;
 import columnar.storage.colfile.ZoneMaps;
 import columnar.types.Schema;
 import columnar.vector.VectorBatch;
@@ -10,10 +10,10 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.List;
 
-/** Reads a colfile's row groups, skipping any that cannot match. */
+/** Reads a file's row groups, skipping any that cannot match. */
 public final class VectorFileScan implements VectorOperator {
 
-    private final ColFileReader file;
+    private final RowGroupFile file;
     private final List<String> columns;
     private final Schema schema;
     private final Expr prune;
@@ -24,7 +24,7 @@ public final class VectorFileScan implements VectorOperator {
     private int rowInGroup;
 
     /** A null prune reads everything; the file stays open. */
-    public VectorFileScan(ColFileReader file, List<String> columns, Expr prune, int size) {
+    public VectorFileScan(RowGroupFile file, List<String> columns, Expr prune, int size) {
         this.file = file;
         this.columns = List.copyOf(columns);
         this.schema = file.schema().project(columns);
@@ -85,7 +85,7 @@ public final class VectorFileScan implements VectorOperator {
     }
 
     private boolean mayMatch(int g) {
-        return ZoneMaps.mayMatch(prune, file.schema(), c -> file.chunk(g, c).stats(), file.rowCount(g));
+        return ZoneMaps.mayMatch(prune, file.schema(), c -> file.stats(g, c), file.rowCount(g));
     }
 
     @Override
