@@ -60,6 +60,9 @@ Work in progress. What is in the repository so far:
 - An optimizer: constant folding, predicate pushdown, column pruning, build side
 - Every optimizer rule switches off alone; results never change, on every query
 - `EXPLAIN` with estimated rows per operator, checked against golden files
+- A hand-written Parquet reader: Thrift footer, RLE levels, dictionaries, v1 and v2 pages
+- Every value of SF0.1 TPC-H Parquet matches DuckDB; unsupported features fail by name
+- Parquet statistics skip row groups, tested on 10,000 random predicates
 
 **Measured, at scale factor 0.1** (600,572 lineitem rows, in memory, single
 thread). TPC-H Q6, Q1, Q3, Q12 and Q14 run on all three engines, which agree on every
@@ -76,6 +79,8 @@ output and match DuckDB:
 | Same sort, `LIMIT 10` | 98.50 ms | 5.78 ms | 0.95 ms | **6.1x** over tuned |
 
 At scale factor 1 (6,001,215 rows), Q6 holds at **11.3x** over tuned: 274.90 ms against 24.23 ms.
+
+Reading SF1 `lineitem.parquet`, DuckDB on one thread is **1.8x to 3.1x** faster than this reader.
 
 The gap between them is the interesting part. Q6's filter keeps 1.9% of rows,
 so the kernel chain discards almost everything before the aggregate runs. Q1's
@@ -178,21 +183,23 @@ estimated row count per operator, instead of running it.
 
 Dot-commands: `.tables`, `.schema <t>`, `.engine row|rowtuned|vector`,
 `.batch <n>`, `.timer on|off`, `.rule <name> on|off`, `.load tpch <dir>`,
-`.help`, `.quit`. The rules are `fold`, `pushdown`, `buildside` and `prune`. The vector
+`.load parquet <file> <name>`, `.help`, `.quit`. A Parquet table stays on disk
+and is scanned from the file. The rules are `fold`, `pushdown`, `buildside` and `prune`. The vector
 engine refuses `DOUBLE` group keys; the prompt runs such a query on `rowtuned`
 and says so.
 
 ## Testing
 
 ```
-mvn test                                  # all 4,442 tests, about 50 seconds
-mvn test -Dtest=EquivalenceMatrixTest     # 21 queries x 126 configs vs DuckDB
+mvn test                                  # all 5,582 tests, about 70 seconds
+mvn test -Dtest=EquivalenceMatrixTest     # 21 queries x 168 configs vs DuckDB
 mvn test -Dtest='*OracleTest'             # semantics pinned to DuckDB
 mvn test -Dtest='Tpch*Test'               # TPC-H Q1, Q3, Q6, Q12, Q14 at SF0.01
 mvn test -Dtest='Lexer*,*Parser*,Binder*,Sql*,Repl*'  # the SQL frontend
 mvn test -Dtest=RandomSqlTest -Dsql.fuzz=20000  # 20,000 random queries
 mvn test -Dtest='columnar.plan.optimizer.*Test,ExplainGoldenTest'  # the optimizer
 mvn test -Dtest=ExplainGoldenTest -Dexplain.update=true  # rewrite EXPLAIN files
+mvn test -Dtest='columnar.storage.parquet.*Test,ParquetSqlOracleTest'  # the Parquet reader
 ./demo.sh 1                               # every query at SF1 vs DuckDB
 ```
 
@@ -210,6 +217,8 @@ java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.Q12Q14Benchmark da
 java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.SortBenchmark data/sf0.1 5 11
 java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.SortBenchmark data/sf0.1 5 11 10
 java -Xms12g -Xmx12g -XX:+AlwaysPreTouch -cp $CP columnar.bench.OptimizerBenchmark data/sf1 5 9
+mvn -q dependency:build-classpath -Dmdep.outputFile=target/cp.txt -Dmdep.includeScope=test
+java -Xms8g -Xmx8g -XX:+AlwaysPreTouch -cp $CP:$(cat target/cp.txt) columnar.bench.ParquetBenchmark data/sf1/lineitem.parquet 5 9
 ```
 
 Each prints the median, min and max per engine and refuses to print a speedup
@@ -250,7 +259,7 @@ land within a stated factor and explain the gap.
 src/main/java/columnar/
   types/      DataType, Schema, Field
   vector/     ColumnVector subclasses, VectorBatch, validity bitmaps
-  storage/    in-memory tables, csv/ colfile/
+  storage/    in-memory tables, csv/ colfile/ parquet/
   expr/       expression tree, row evaluator, vectorized kernels
   plan/       logical plans
   exec/       row/ vec/ agg/ sort/

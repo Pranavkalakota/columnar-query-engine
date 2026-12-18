@@ -725,7 +725,8 @@ were each caught.
 
 ## A colfile scan prunes only by the filter directly above it
 
-`Plan.scan` takes an open `ColFileReader` as well as a table. The scan decodes
+`Plan.scan` takes an open file as well as a table: anything implementing
+`RowGroupFile`, which both `ColFileReader` and `ParquetReader` do. The scan decodes
 one row group at a time and copies slices of it into one reused batch of the
 configured size. Operators that keep rows already copied them, so reuse is
 safe. A batch never spans two groups, so some batches are short.
@@ -953,3 +954,63 @@ the joins. `Optimizer` rewrites it with four rules, in this order:
   `ExplainGoldenTest` compares eleven plans against files in
   `src/test/resources/explain`. `-Dexplain.update=true` rewrites them, and the
   diff is then the review.
+
+## The Parquet reader is hand-written, and refuses what it cannot read
+
+The PRD rules out parquet-mr, so `storage/parquet` reads the format from the
+spec. Its only dependency is snappy-java.
+
+- **Thrift is decoded into a generic map**, field id to value, not into
+  generated classes. Skipping an unknown field then needs no schema: every
+  value is read by its wire type and kept or dropped. Nesting is capped at 64
+  and varints at 10 bytes, so a corrupt footer fails instead of recursing or
+  looping.
+- **What it reads:** flat `REQUIRED` and `OPTIONAL` columns of `BOOLEAN`,
+  `INT32` (plain, date, and signed or narrow unsigned integers), `INT64`,
+  `FLOAT`, `DOUBLE` and string `BYTE_ARRAY`; PLAIN, dictionary and RLE boolean
+  encodings, including a fallback from dictionary to PLAIN partway through a
+  chunk; data pages v1 and v2; no compression, Snappy or gzip.
+- **Everything else is an error that names it**, as `unsupported: X`: nested
+  or repeated columns, `DECIMAL`, timestamps, unsigned 32- and 64-bit
+  integers, ZSTD and other codecs, delta encodings, encrypted footers, and
+  chunks stored in another file. A wrong answer is worse than no answer.
+- **Both file formats sit behind one interface**, `RowGroupFile`: schema, row
+  groups, per-chunk statistics and a read of chosen columns. Scans, zone maps,
+  column pruning, the estimator and `EXPLAIN` needed no Parquet-specific code.
+- **Strings are appended in row order**, so a NULL string is a gap that is
+  padded with an empty, NULL-marked value before the next real one.
+- **Correctness is checked against two writers.** Every row of every SF0.1
+  TPC-H table DuckDB writes must match DuckDB reading the same file. Four
+  pyarrow files committed under `src/test/resources/parquet`, with
+  `fixtures.py` to regenerate them, cover v2 pages, small pages, many row
+  groups, gzip, a mid-chunk fallback, NaN and an all-NULL column. The 221 SQL
+  oracle queries and the equivalence matrix also run with every table read
+  from Parquet.
+
+## Parquet statistics are trusted only where the format makes them safe
+
+A Parquet chunk's statistics become the same zone map a colfile chunk has, and
+`ZoneMaps` decides as before. A chunk whose statistics cannot be trusted has
+none, and `ZoneMaps` treats a missing zone map as "any value, any nulls", so
+that chunk is always read.
+
+- **`min_value` and `max_value` are preferred.** The older `min` and `max`
+  fields are used for numbers only: old writers filled them for strings by
+  signed byte comparison, which puts `é` before `a`.
+- **Floating chunks are always marked as possibly holding NaN.** Writers leave
+  NaN out of min and max and do not say whether any was there. DuckDB 1.5.6
+  gets this wrong on a pyarrow file: `WHERE f64 > 1400` returns 66 rows when
+  pushed into its Parquet scan and 122 when the same predicate is evaluated
+  after the scan. This reader returns 122; the fixture test compares against a
+  DuckDB table copied from the file, not against DuckDB's pushed-down scan.
+- **A missing null count means no zone map**, since "no nulls" cannot be
+  assumed. A chunk with a null count but no bounds keeps a zone map only if
+  every row is NULL.
+- **A bound that is not valid UTF-8 means no zone map.** Writers may truncate
+  long string bounds, and a cut can land inside a character.
+- **Signed zeros need no widening.** The spec asks readers to treat a zero min
+  as -0.0 and a zero max as +0.0, but `Ordering` already compares them equal.
+- `ParquetStatsTest` runs 10,000 random predicates, string and NaN columns
+  included, over 15 DuckDB-written row groups and fails if a skipped group
+  holds a match. Breaking any of the first four rules on purpose was caught.
+
