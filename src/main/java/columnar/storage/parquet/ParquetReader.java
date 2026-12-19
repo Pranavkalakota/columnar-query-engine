@@ -10,6 +10,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Reads flat Parquet files, one row group at a time. */
 public final class ParquetReader implements RowGroupFile {
@@ -18,7 +19,7 @@ public final class ParquetReader implements RowGroupFile {
     private final ParquetMetadata.File meta;
     private final List<ParquetSchema.Leaf> leaves;
     private final Schema schema;
-    private long chunkBytesRead;
+    private final AtomicLong chunkBytesRead = new AtomicLong();
 
     private ParquetReader(FileChannel channel) throws IOException {
         this.channel = channel;
@@ -74,7 +75,7 @@ public final class ParquetReader implements RowGroupFile {
 
     @Override
     public long chunkBytesRead() {
-        return chunkBytesRead;
+        return chunkBytesRead.get();
     }
 
     @Override
@@ -86,7 +87,7 @@ public final class ParquetReader implements RowGroupFile {
             int c = schema.requireIndexOf(columns.get(i));
             ParquetMetadata.Column col = meta.rowGroups().get(group).columns().get(c);
             byte[] bytes = ParquetFooter.read(channel, col.start(), (int) col.compressedSize());
-            chunkBytesRead += bytes.length;
+            chunkBytesRead.addAndGet(bytes.length);
             vectors[i] = ColumnChunkDecoder.decode(leaves.get(c), col.codec(), bytes, rows);
         }
         return VectorBatch.wrap(projected, vectors, rows);

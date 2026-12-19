@@ -1,16 +1,33 @@
 package columnar.exec.vec;
 
+import columnar.storage.Rechunk;
 import columnar.vector.BooleanVector;
 import columnar.vector.ColumnVector;
 import columnar.vector.DoubleVector;
 import columnar.vector.IntVector;
 import columnar.vector.LongVector;
 import columnar.vector.StringVector;
+import columnar.vector.VectorBatch;
 
 /** Copies chosen rows into the front of another vector. */
-final class VectorGather {
+public final class VectorGather {
 
     private VectorGather() {
+    }
+
+    /** A copy of the selected rows, sharing nothing. */
+    public static VectorBatch compact(VectorBatch batch) {
+        int n = batch.selectedCount();
+        VectorBatch out = VectorBatch.allocate(batch.schema(), n);
+        out.setRowCount(n);
+        for (int c = 0; c < batch.schema().size(); c++) {
+            if (batch.hasSelection()) {
+                gather(batch.column(c), batch.selection(), 0, n, out.column(c));
+            } else {
+                Rechunk.copy(batch.column(c), 0, out.column(c), 0, n);
+            }
+        }
+        return out;
     }
 
     /** Writes rows[from..from+n) of src into rows 0..n of out. */

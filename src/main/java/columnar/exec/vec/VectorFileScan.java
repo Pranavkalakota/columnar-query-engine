@@ -9,6 +9,7 @@ import columnar.vector.VectorBatch;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.List;
+import java.util.function.IntSupplier;
 
 /** Reads a file's row groups, skipping any that cannot match. */
 public final class VectorFileScan implements VectorOperator {
@@ -18,6 +19,8 @@ public final class VectorFileScan implements VectorOperator {
     private final Schema schema;
     private final Expr prune;
     private final int size;
+    /** Names the next group or -1; null reads them in order. */
+    private final IntSupplier claims;
     private VectorBatch out;
     private VectorBatch group;
     private int nextGroup;
@@ -25,11 +28,17 @@ public final class VectorFileScan implements VectorOperator {
 
     /** A null prune reads everything; the file stays open. */
     public VectorFileScan(RowGroupFile file, List<String> columns, Expr prune, int size) {
+        this(file, columns, prune, size, null);
+    }
+
+    /** Reads only the groups that claims hands out. */
+    public VectorFileScan(RowGroupFile file, List<String> columns, Expr prune, int size, IntSupplier claims) {
         this.file = file;
         this.columns = List.copyOf(columns);
         this.schema = file.schema().project(columns);
         this.prune = prune;
         this.size = size;
+        this.claims = claims;
     }
 
     @Override
@@ -70,8 +79,8 @@ public final class VectorFileScan implements VectorOperator {
     private boolean advance() {
         group = null;
         rowInGroup = 0;
-        while (nextGroup < file.rowGroupCount()) {
-            int g = nextGroup++;
+        int g;
+        while ((g = claim()) >= 0) {
             if (prune == null || mayMatch(g)) {
                 try {
                     group = file.read(g, columns);
@@ -82,6 +91,13 @@ public final class VectorFileScan implements VectorOperator {
             }
         }
         return false;
+    }
+
+    private int claim() {
+        if (claims != null) {
+            return claims.getAsInt();
+        }
+        return nextGroup < file.rowGroupCount() ? nextGroup++ : -1;
     }
 
     private boolean mayMatch(int g) {

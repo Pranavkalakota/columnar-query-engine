@@ -5,9 +5,11 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /** How to run a plan: engine, batch size, threads, toggles. */
-public record ExecConfig(EngineKind engine, int batchSize, int threads, boolean zoneMaps, Set<String> rulesOff) {
+public record ExecConfig(EngineKind engine, int batchSize, int threads, int morselRows, boolean zoneMaps,
+        Set<String> rulesOff) {
 
     public static final int DEFAULT_BATCH_SIZE = 1024;
+    public static final int DEFAULT_MORSEL_ROWS = 16_384;
 
     public ExecConfig {
         if (engine == null) {
@@ -19,6 +21,9 @@ public record ExecConfig(EngineKind engine, int batchSize, int threads, boolean 
         if (threads < 1) {
             throw new IllegalArgumentException("thread count must be positive: " + threads);
         }
+        if (morselRows < 1) {
+            throw new IllegalArgumentException("morsel size must be positive: " + morselRows);
+        }
         rulesOff = Set.copyOf(rulesOff);
         for (String rule : rulesOff) {
             if (!Optimizer.names().contains(rule)) {
@@ -28,7 +33,7 @@ public record ExecConfig(EngineKind engine, int batchSize, int threads, boolean 
     }
 
     public ExecConfig(EngineKind engine, int batchSize, int threads, boolean zoneMaps) {
-        this(engine, batchSize, threads, zoneMaps, Set.of());
+        this(engine, batchSize, threads, DEFAULT_MORSEL_ROWS, zoneMaps, Set.of());
     }
 
     public static ExecConfig of(EngineKind engine) {
@@ -48,16 +53,21 @@ public record ExecConfig(EngineKind engine, int batchSize, int threads, boolean 
     }
 
     public ExecConfig batchSize(int size) {
-        return new ExecConfig(engine, size, threads, zoneMaps, rulesOff);
+        return new ExecConfig(engine, size, threads, morselRows, zoneMaps, rulesOff);
     }
 
     public ExecConfig threads(int count) {
-        return new ExecConfig(engine, batchSize, count, zoneMaps, rulesOff);
+        return new ExecConfig(engine, batchSize, count, morselRows, zoneMaps, rulesOff);
+    }
+
+    /** Table rows a worker claims at once; files use row groups. */
+    public ExecConfig morselRows(int rows) {
+        return new ExecConfig(engine, batchSize, threads, rows, zoneMaps, rulesOff);
     }
 
     /** Whether file scans may skip row groups; on by default. */
     public ExecConfig zoneMaps(boolean on) {
-        return new ExecConfig(engine, batchSize, threads, on, rulesOff);
+        return new ExecConfig(engine, batchSize, threads, morselRows, on, rulesOff);
     }
 
     /** Switches one optimizer rule on or off; all start on. */
@@ -68,16 +78,16 @@ public record ExecConfig(EngineKind engine, int batchSize, int threads, boolean 
         } else {
             off.add(name);
         }
-        return new ExecConfig(engine, batchSize, threads, zoneMaps, off);
+        return new ExecConfig(engine, batchSize, threads, morselRows, zoneMaps, off);
     }
 
     /** Exactly these rules off, the rest on. */
     public ExecConfig withRulesOff(Set<String> off) {
-        return new ExecConfig(engine, batchSize, threads, zoneMaps, off);
+        return new ExecConfig(engine, batchSize, threads, morselRows, zoneMaps, off);
     }
 
     public ExecConfig optimizer(boolean on) {
-        return new ExecConfig(engine, batchSize, threads, zoneMaps, on ? Set.of() : Set.copyOf(Optimizer.names()));
+        return withRulesOff(on ? Set.of() : Set.copyOf(Optimizer.names()));
     }
 
     @Override

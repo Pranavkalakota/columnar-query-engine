@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.CRC32C;
 
 /** Reads chosen column chunks of a colfile by position. */
@@ -22,7 +23,7 @@ public final class ColFileReader implements RowGroupFile {
 
     private final FileChannel channel;
     private final Footer footer;
-    private long chunkBytesRead;
+    private final AtomicLong chunkBytesRead = new AtomicLong();
 
     private ColFileReader(FileChannel channel, Footer footer) {
         this.channel = channel;
@@ -101,7 +102,7 @@ public final class ColFileReader implements RowGroupFile {
 
     /** Chunk bytes read so far: the projection pushdown measure. */
     public long chunkBytesRead() {
-        return chunkBytesRead;
+        return chunkBytesRead.get();
     }
 
     /** One row group, only the named columns. */
@@ -113,7 +114,7 @@ public final class ColFileReader implements RowGroupFile {
             int column = schema().requireIndexOf(columns.get(i));
             ChunkMeta chunk = chunk(group, column);
             byte[] bytes = read(channel, chunk.offset(), chunk.length());
-            chunkBytesRead += bytes.length;
+            chunkBytesRead.addAndGet(bytes.length);
             CRC32C crc = new CRC32C();
             crc.update(bytes);
             if ((int) crc.getValue() != chunk.crc()) {
