@@ -1,6 +1,7 @@
 package columnar;
 
 import columnar.catalog.Catalog;
+import columnar.exec.parallel.ParallelAggregate;
 import columnar.exec.parallel.ParallelGather;
 import columnar.exec.parallel.Pipeline;
 import columnar.exec.row.BoxedRowScan;
@@ -83,6 +84,13 @@ public final class Engine {
         int size = config.batchSize();
         if (config.threads() > 1 && streams(plan) && !(plan instanceof Plan.Scan)) {
             return new ParallelGather(pipeline(plan, config), config.threads());
+        }
+        if (config.threads() > 1 && plan instanceof Plan.Aggregation a && streams(a.input())) {
+            Pipeline input = pipeline(a.input(), config);
+            return a.keys().isEmpty()
+                    ? new ParallelAggregate<>(input, in -> new VectorAggregate(in, a.aggregates()), config.threads())
+                    : new ParallelAggregate<>(input,
+                            in -> new VectorGroupedAggregate(in, a.keys(), a.aggregates(), size), config.threads());
         }
         return switch (plan) {
             case Plan.Scan s -> {

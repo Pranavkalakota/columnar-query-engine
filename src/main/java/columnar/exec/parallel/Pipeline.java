@@ -78,7 +78,7 @@ public final class Pipeline {
         return morsels;
     }
 
-    /** Runs body on every worker and returns what each produced. */
+    /** Runs body, which opens its input, on every worker. */
     <T> List<T> run(int threads, BiFunction<VectorOperator, MorselQueue.Cursor, T> body) {
         preparations.forEach(Runnable::run);
         int workers = Math.max(1, Math.min(threads, morsels));
@@ -88,7 +88,6 @@ public final class Pipeline {
         WorkerPool.run(workers, queue, w -> {
             MorselQueue.Cursor cursor = queue.cursor();
             try (VectorOperator op = worker(cursor)) {
-                op.open();
                 results[w] = body.apply(op, cursor);
             }
         });

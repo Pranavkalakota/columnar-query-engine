@@ -16,14 +16,16 @@ import columnar.vector.StringVector;
 import columnar.vector.VectorBatch;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntSupplier;
 
 /** Ungrouped aggregation over batches, yielding one row. */
-public final class VectorAggregate implements VectorOperator {
+public final class VectorAggregate implements PartialAggregate<VectorAggregate> {
 
     private final VectorOperator child;
     private final List<Aggregate> aggregates;
     private final Schema schema;
     private Folder[] folders;
+    private boolean drained;
     private boolean produced;
 
     public VectorAggregate(VectorOperator child, List<Aggregate> aggregates) {
@@ -49,6 +51,7 @@ public final class VectorAggregate implements VectorOperator {
     public void open() {
         child.open();
         folders = build();
+        drained = false;
         produced = false;
     }
 
@@ -59,13 +62,31 @@ public final class VectorAggregate implements VectorOperator {
             return null;
         }
         produced = true;
+        if (!drained) {
+            accumulate(null);
+        }
+        return oneRow();
+    }
+
+    /** One row has no order, so the morsel does not matter. */
+    @Override
+    public void accumulate(IntSupplier morsel) {
+        drained = true;
         VectorBatch batch;
         while ((batch = child.next()) != null) {
             for (Folder folder : folders) {
                 folder.fold(batch);
             }
         }
-        return oneRow();
+    }
+
+    @Override
+    public void merge(List<VectorAggregate> others) {
+        for (VectorAggregate other : others) {
+            for (int i = 0; i < folders.length; i++) {
+                folders[i].merge(other.folders[i]);
+            }
+        }
     }
 
     private VectorBatch oneRow() {
@@ -134,6 +155,8 @@ public final class VectorAggregate implements VectorOperator {
     private interface Folder {
         void fold(VectorBatch batch);
 
+        void merge(Folder other);
+
         Object result();
     }
 
@@ -143,6 +166,11 @@ public final class VectorAggregate implements VectorOperator {
         @Override
         public void fold(VectorBatch batch) {
             count += batch.selectedCount();
+        }
+
+        @Override
+        public void merge(Folder other) {
+            count += ((RowCount) other).count;
         }
 
         @Override
@@ -176,6 +204,11 @@ public final class VectorAggregate implements VectorOperator {
         }
 
         @Override
+        public void merge(Folder other) {
+            state.merge(((ExpressionSum) other).state);
+        }
+
+        @Override
         public Object result() {
             return mean ? state.mean() : state.result();
         }
@@ -198,6 +231,11 @@ public final class VectorAggregate implements VectorOperator {
                 zeros = new int[rows];
             }
             inner.fold(batch, zeros, rows);
+        }
+
+        @Override
+        public void merge(Folder other) {
+            inner.merge(((SingleGroup) other).inner, new int[1], 1);
         }
 
         @Override

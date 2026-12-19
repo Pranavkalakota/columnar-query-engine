@@ -1,6 +1,7 @@
 package columnar.exec.vec;
 
 import columnar.exec.agg.Aggregate;
+import columnar.exec.sort.IntSort;
 import columnar.types.DataType;
 import columnar.types.Field;
 import columnar.types.Schema;
@@ -11,10 +12,12 @@ import columnar.vector.LongVector;
 import columnar.vector.StringVector;
 import columnar.vector.VectorBatch;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.function.IntSupplier;
 
 /** Hash aggregation: one row per distinct key. */
-public final class VectorGroupedAggregate implements VectorOperator {
+public final class VectorGroupedAggregate implements PartialAggregate<VectorGroupedAggregate> {
 
     private final VectorOperator child;
     private final List<String> keyNames;
@@ -23,6 +26,10 @@ public final class VectorGroupedAggregate implements VectorOperator {
     private final int batchSize;
     private GroupKeys keys;
     private GroupFolder[] folders;
+    /** Morsel and local ordinal of each group's first row. */
+    private long[] births = new long[0];
+    /** Groups in output order; null means table order. */
+    private int[] order;
     private boolean drained;
     private int emitted;
 
@@ -57,6 +64,7 @@ public final class VectorGroupedAggregate implements VectorOperator {
         child.open();
         keys = new GroupKeys(child.schema(), keyNames);
         folders = build();
+        order = null;
         drained = false;
         emitted = 0;
     }
@@ -65,8 +73,7 @@ public final class VectorGroupedAggregate implements VectorOperator {
     @Override
     public VectorBatch next() {
         if (!drained) {
-            drain();
-            drained = true;
+            accumulate(null);
         }
         if (emitted >= keys.groupCount()) {
             return null;
@@ -76,7 +83,7 @@ public final class VectorGroupedAggregate implements VectorOperator {
         out.setRowCount(rows);
         int keyCount = keys.schema().size();
         for (int row = 0; row < rows; row++) {
-            int group = emitted + row;
+            int group = order == null ? emitted + row : order[emitted + row];
             keys.writeKey(group, out, row);
             for (int i = 0; i < folders.length; i++) {
                 write(out, keyCount + i, row, folders[i].result(group));
@@ -110,18 +117,55 @@ public final class VectorGroupedAggregate implements VectorOperator {
     }
 
 
-    private void drain() {
+    /** A null morsel means one worker, whose order already stands. */
+    @Override
+    public void accumulate(IntSupplier morsel) {
+        drained = true;
         VectorBatch batch;
         while ((batch = child.next()) != null) {
             int rows = batch.selectedCount();
             if (rows == 0) {
                 continue;
             }
+            int known = keys.groupCount();
             int[] ordinals = keys.ordinalsFor(batch);
+            if (morsel != null) {
+                ensureBirths();
+                for (int g = known; g < keys.groupCount(); g++) {
+                    births[g] = (long) morsel.getAsInt() << 32 | g;
+                }
+            }
             for (GroupFolder folder : folders) {
                 folder.ensure(keys.groupCount());
                 folder.fold(batch, ordinals, rows);
             }
+        }
+    }
+
+    /** Orders groups by first row, as one worker would. */
+    @Override
+    public void merge(List<VectorGroupedAggregate> others) {
+        for (VectorGroupedAggregate other : others) {
+            int known = keys.groupCount();
+            int[] groupOf = keys.absorb(other.keys);
+            ensureBirths();
+            for (int i = 0; i < groupOf.length; i++) {
+                int g = groupOf[i];
+                births[g] = g < known ? Math.min(births[g], other.births[i]) : other.births[i];
+            }
+            for (int f = 0; f < folders.length; f++) {
+                folders[f].ensure(keys.groupCount());
+                folders[f].merge(other.folders[f], groupOf, groupOf.length);
+            }
+        }
+        order = new int[keys.groupCount()];
+        Arrays.setAll(order, i -> i);
+        IntSort.sort(order, order.length, (a, b) -> Long.compare(births[a], births[b]));
+    }
+
+    private void ensureBirths() {
+        if (births.length < keys.groupCount()) {
+            births = Arrays.copyOf(births, Math.max(keys.groupCount(), births.length * 2));
         }
     }
 

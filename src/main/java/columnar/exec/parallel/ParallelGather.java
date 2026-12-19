@@ -46,6 +46,7 @@ public final class ParallelGather implements VectorOperator {
     private List<VectorBatch> collect() {
         List<List<VectorBatch>> byMorsel = new ArrayList<>(Collections.nCopies(pipeline.morsels(), null));
         pipeline.run(threads, (input, cursor) -> {
+            input.open();
             VectorBatch batch;
             int last = -1;
             List<VectorBatch> out = null;
