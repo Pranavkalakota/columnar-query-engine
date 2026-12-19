@@ -3,6 +3,7 @@ package columnar;
 import columnar.catalog.Catalog;
 import columnar.exec.parallel.ParallelAggregate;
 import columnar.exec.parallel.ParallelGather;
+import columnar.exec.parallel.ParallelSort;
 import columnar.exec.parallel.Pipeline;
 import columnar.exec.row.BoxedRowScan;
 import columnar.exec.row.Row;
@@ -91,6 +92,15 @@ public final class Engine {
                     ? new ParallelAggregate<>(input, in -> new VectorAggregate(in, a.aggregates()), config.threads())
                     : new ParallelAggregate<>(input,
                             in -> new VectorGroupedAggregate(in, a.keys(), a.aggregates(), size), config.threads());
+        }
+        if (config.threads() > 1 && plan instanceof Plan.Sort s && streams(s.input())) {
+            return new ParallelSort(pipeline(s.input(), config), (in, keys) -> new VectorSort(in, keys, size),
+                    s.keys(), size, config.threads());
+        }
+        if (config.threads() > 1 && plan instanceof Plan.Limit l && l.input() instanceof Plan.Sort s
+                && streams(s.input())) {
+            return new VectorLimit(new ParallelSort(pipeline(s.input(), config),
+                    (in, keys) -> new VectorTopN(in, keys, l.count(), size), s.keys(), size, config.threads()), l.count());
         }
         return switch (plan) {
             case Plan.Scan s -> {
