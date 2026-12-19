@@ -185,7 +185,7 @@ final class ExprTranslator {
         return left.binary(b.op(), right);
     }
 
-    /** A string constant compared with a date is a date, as in DuckDB. */
+    /** A string constant compared with a date becomes a date. */
     private Expr dateFromString(Expr side, Expr other) {
         if (side instanceof Expr.Literal l && l.type() == DataType.VARCHAR && l.value() != null
                 && type(other) == DataType.DATE) {
@@ -195,7 +195,7 @@ final class ExprTranslator {
         return side;
     }
 
-    /** {@code x = a OR x = b} becomes {@code x IN (a, b)}, as DuckDB does. */
+    /** Equalities on one column joined by OR become IN. */
     private static Expr mergeEqualities(Expr left, Expr right) {
         Expr.In l = asIn(left);
         Expr.In r = asIn(right);
@@ -264,7 +264,7 @@ final class ExprTranslator {
         return Expr.cases(whens, c.otherwise() == null ? null : typedOrNull(c.otherwise(), valueType));
     }
 
-    /** Casts constants; a column cast is refused unless it is a no-op. */
+    /** Casts constants; column casts must be no-ops. */
     private Expr cast(Ast.Cast c) {
         DataType target = switch (c.type()) {
             case "INTEGER", "INT", "INT4", "SIGNED" -> DataType.INT32;

@@ -18,7 +18,7 @@ public final class PredicateCompiler {
     private PredicateCompiler() {
     }
 
-    /** Splits on AND; conjuncts with no kernel run row by row, last. */
+    /** Splits on AND; conjuncts without a kernel run last. */
     public static List<BatchPredicate> compile(Expr predicate, Schema schema) {
         List<Expr> conjuncts = conjuncts(predicate, schema);
         List<BatchPredicate> chain = new ArrayList<>(conjuncts.size());

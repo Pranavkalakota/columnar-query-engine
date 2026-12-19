@@ -25,7 +25,7 @@ public final class VectorProject implements VectorOperator {
     private double[] values = new double[0];
     private boolean[] valid = new boolean[0];
 
-    /** Columns pass through; doubles use kernels, the rest row by row. */
+    /** Columns pass through; doubles use kernels, others go row-wise. */
     public VectorProject(VectorOperator child, List<String> names, List<Expr> expressions) {
         if (names.size() != expressions.size()) {
             throw new IllegalArgumentException(names.size() + " names for " + expressions.size() + " expressions");
@@ -84,7 +84,7 @@ public final class VectorProject implements VectorOperator {
         return out;
     }
 
-    /** A double kernel, or null when the expression needs the fallback. */
+    /** A double kernel, or null when the fallback is needed. */
     private static DoubleKernel doubleKernel(Expr expr, Schema input) {
         if (expr.type(input) != DataType.DOUBLE) {
             return null;

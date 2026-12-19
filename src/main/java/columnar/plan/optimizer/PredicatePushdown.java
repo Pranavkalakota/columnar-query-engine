@@ -10,7 +10,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
-/** Moves each filter conjunct as close to its scan as is safe. */
+/** Moves each filter conjunct safely close to its scan. */
 public final class PredicatePushdown implements Rule {
 
     @Override
@@ -74,7 +74,7 @@ public final class PredicatePushdown implements Rule {
         return filter(new Plan.Aggregation(push(a.input(), down), a.keys(), a.aggregates()), stay);
     }
 
-    /** Inner joins only, so either side may take its own conjuncts. */
+    /** Inner joins only, so each side takes its own conjuncts. */
     private Plan join(Plan.Join j, List<Expr> above) {
         Set<String> probe = names();
         probe.addAll(j.probe().schema().names());

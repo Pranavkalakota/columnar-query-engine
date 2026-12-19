@@ -63,7 +63,7 @@ public final class ConstantFolding implements Rule {
         return out instanceof Expr.Literal || !Exprs.columns(out).isEmpty() ? out : evaluate(out);
     }
 
-    /** x AND FALSE is FALSE even when x is NULL; likewise x OR TRUE. */
+    /** x AND FALSE is FALSE even when x is NULL. */
     private static Expr binary(BinaryOp op, Expr l, Expr r) {
         if (op.isLogical()) {
             boolean and = op == BinaryOp.AND;
@@ -84,7 +84,7 @@ public final class ConstantFolding implements Rule {
         return e instanceof Expr.Literal l && Boolean.valueOf(value).equals(l.value());
     }
 
-    /** Anything that throws stays put, to fail only if a row reaches it. */
+    /** Anything that throws stays, failing only if a row arrives. */
     private static Expr evaluate(Expr e) {
         try {
             DataType type = e.type(NO_COLUMNS);

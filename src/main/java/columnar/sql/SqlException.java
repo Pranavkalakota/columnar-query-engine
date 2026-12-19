@@ -1,6 +1,6 @@
 package columnar.sql;
 
-/** A SQL error, with the line and column it points at. */
+/** A SQL error, with its line and column. */
 public final class SqlException extends RuntimeException {
 
     private final int line;

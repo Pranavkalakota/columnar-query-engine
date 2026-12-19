@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** Small and default batches, then all rules off and each rule off. */
+/** Small and default batches, then rules off, together and singly. */
 final class OptimizerVariants {
 
     private OptimizerVariants() {

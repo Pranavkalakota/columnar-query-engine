@@ -20,7 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** E6 and E7: thread scaling, and the same queries in DuckDB. */
+/** E6 and E7: thread scaling, with DuckDB for comparison. */
 public final class ScalingBenchmark {
 
     private static final int[] THREADS = {1, 2, 4, 8};

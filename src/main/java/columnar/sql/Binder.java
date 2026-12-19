@@ -119,7 +119,7 @@ public final class Binder {
         return scan.project(source.internal(), names.stream().<Expr>map(Expr::col).toList());
     }
 
-    /** Joins on equalities and filters the rest above; the optimizer pushes them down. */
+    /** Joins on equalities; other filters go above, for the optimizer. */
     private Plan joinAll(Ast.Select select) {
         List<Node> nodes = new ArrayList<>();
         split(select.where(), nodes);
@@ -241,7 +241,7 @@ public final class Binder {
         return out;
     }
 
-    /** A column's internal name, or an error naming what went wrong. */
+    /** A column's internal name, or an error saying why not. */
     private String resolve(Ast.Column c) {
         List<String> hits = new ArrayList<>();
         List<String> where = new ArrayList<>();
@@ -387,7 +387,7 @@ public final class Binder {
         return aggregate;
     }
 
-    /** GROUP BY may name a select item by position or alias. */
+    /** GROUP BY may use a select item's position or alias. */
     private Node groupTarget(Node g, List<Ast.SelectItem> items) {
         if (g instanceof Ast.Literal l && l.kind() == Ast.LiteralKind.INTEGER) {
             return items.get(position(l, items.size(), "GROUP BY")).expr();
@@ -458,7 +458,7 @@ public final class Binder {
         return plan.project(display, internal.subList(0, visible).stream().<Expr>map(Expr::col).toList());
     }
 
-    /** ORDER BY may name a select item by position or alias. */
+    /** ORDER BY may use a select item's position or alias. */
     private static int orderTarget(Node o, List<Ast.SelectItem> items) {
         if (o instanceof Ast.Literal l && l.kind() == Ast.LiteralKind.INTEGER) {
             return position(l, items.size(), "ORDER BY");

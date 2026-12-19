@@ -28,7 +28,7 @@ public final class Ast {
     public record Column(String table, String name, Pos pos) implements Node {
     }
 
-    /** {@code *} or {@code t.*}, in a select list or COUNT. */
+    /** {@code *} or {@code t.*}, in SELECT or COUNT. */
     public record Star(String table, Pos pos) implements Node {
     }
 
@@ -85,7 +85,7 @@ public final class Ast {
     public record Join(TableRef table, Node on) {
     }
 
-    /** NullsFirst is null when the query leaves it to the default. */
+    /** NullsFirst is null when the query does not say. */
     public record OrderItem(Node expr, boolean descending, Boolean nullsFirst) {
     }
 

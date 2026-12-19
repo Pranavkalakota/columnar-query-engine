@@ -23,7 +23,7 @@ public final class ColumnPruning implements Rule {
         return prune(plan, plan.schema().names());
     }
 
-    /** The plan, narrowed to what the parent reads plus its own needs. */
+    /** The plan, keeping only columns it or its parent needs. */
     private Plan prune(Plan plan, Collection<String> needed) {
         return switch (plan) {
             case Plan.Scan s -> {
@@ -54,7 +54,7 @@ public final class ColumnPruning implements Rule {
         };
     }
 
-    /** A row count still needs one column, so the first stays. */
+    /** A row count still needs one column; keep the first. */
     private static List<String> kept(List<String> columns, Collection<String> needed) {
         Set<String> wanted = names(needed);
         List<String> keep = columns.stream().filter(wanted::contains).toList();

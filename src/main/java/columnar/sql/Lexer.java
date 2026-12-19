@@ -180,7 +180,7 @@ public final class Lexer {
         tokens.add(new Token(type, text.toString(), startLine, startColumn));
     }
 
-    /** The longest operator wins, so "<=" is never "<" then "=". */
+    /** The longest operator wins, so "<=" is one token. */
     private void symbol(int c, int startLine, int startColumn) {
         for (int width = 2; width >= 1; width--) {
             TokenType type = pos + width <= sql.length() ? SYMBOLS.get(sql.substring(pos, pos + width)) : null;

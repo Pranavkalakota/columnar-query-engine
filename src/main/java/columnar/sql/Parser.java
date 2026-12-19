@@ -19,7 +19,7 @@ public final class Parser {
             TokenType.LESS, BinaryOp.LESS, TokenType.LESS_OR_EQUAL, BinaryOp.LESS_OR_EQUAL,
             TokenType.GREATER, BinaryOp.GREATER, TokenType.GREATER_OR_EQUAL, BinaryOp.GREATER_OR_EQUAL);
 
-    /** Deep enough for any real query, shallow enough for the stack. */
+    /** Deep enough for real queries, shallow enough for the stack. */
     private static final int MAX_DEPTH = 512;
 
     private final List<Token> tokens;
@@ -173,7 +173,7 @@ public final class Parser {
         }
     }
 
-    /** One comparison, IS, BETWEEN, IN or LIKE; they do not chain. */
+    /** One comparison, IS, BETWEEN, IN or LIKE; no chaining. */
     private Node predicate() {
         Node left = additive();
         BinaryOp op = COMPARISONS.get(peek().type());

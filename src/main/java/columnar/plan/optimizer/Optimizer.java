@@ -4,7 +4,7 @@ import columnar.plan.Plan;
 import java.util.List;
 import java.util.Set;
 
-/** Runs every rule that is switched on, in a fixed order. */
+/** Runs every enabled rule, in a fixed order. */
 public final class Optimizer {
 
     private static final List<Rule> RULES = List.of(new ConstantFolding(), new PredicatePushdown(),

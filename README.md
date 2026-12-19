@@ -196,7 +196,7 @@ and says so.
 ## Testing
 
 ```
-mvn test                                  # all 6,155 tests, about 70 seconds
+mvn test                                  # all 6,155 tests, about 90 seconds
 mvn test -Dtest=EquivalenceMatrixTest     # 21 queries x 184 configs vs DuckDB
 mvn test -Dtest='*OracleTest'             # semantics pinned to DuckDB
 mvn test -Dtest='Tpch*Test'               # TPC-H Q1, Q3, Q6, Q12, Q14 at SF0.01

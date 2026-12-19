@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Times SQL queries with all rules on, all off, and each one off. */
+/** Times queries with all rules on, off, and one off. */
 public final class OptimizerBenchmark {
 
     private OptimizerBenchmark() {
@@ -91,7 +91,7 @@ public final class OptimizerBenchmark {
         };
     }
 
-    /** Join order moves the last bits of float sums, so compare at 9 digits. */
+    /** Join order changes float sums slightly, so compare 9 digits. */
     private static List<String> rounded(List<List<Object>> rows) {
         List<String> out = new ArrayList<>(rows.size());
         for (List<Object> row : rows) {

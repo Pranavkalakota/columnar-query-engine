@@ -11,7 +11,7 @@ import columnar.vector.LongVector;
 import columnar.vector.StringVector;
 import columnar.vector.VectorBatch;
 
-/** Computes a column with no kernel, one selected row at a time. */
+/** Computes a column without a kernel, row by row. */
 final class RowColumns {
 
     private final RowEvaluator evaluator;

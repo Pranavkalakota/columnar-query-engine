@@ -13,7 +13,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.function.Function;
 
-/** Times TPC-H Q12 or Q14 on each engine, from one plan. */
+/** Times TPC-H Q12 or Q14 on each engine. */
 public final class Q12Q14Benchmark {
 
     private Q12Q14Benchmark() {

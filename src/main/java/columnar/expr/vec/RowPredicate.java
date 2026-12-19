@@ -6,7 +6,7 @@ import columnar.expr.RowEvaluator;
 import columnar.types.Schema;
 import columnar.vector.VectorBatch;
 
-/** A predicate with no kernel, evaluated one row at a time. */
+/** A predicate without a kernel, evaluated row by row. */
 final class RowPredicate implements BatchPredicate {
 
     private final RowEvaluator evaluator;
@@ -44,7 +44,7 @@ final class RowPredicate implements BatchPredicate {
         }
     }
 
-    /** Only TRUE keeps a row; NULL drops it, as WHERE does. */
+    /** Only TRUE keeps a row; NULL drops it. */
     private int keep(int r, int[] out, int kept) {
         row.position(r);
         if (Boolean.TRUE.equals(evaluator.evaluate(row))) {

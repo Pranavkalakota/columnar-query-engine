@@ -5,7 +5,7 @@ import columnar.plan.Plan;
 import columnar.plan.optimizer.Estimates;
 import java.util.List;
 
-/** Prints a plan as an indented tree, root first, with row estimates. */
+/** Prints a plan as an indented tree with row estimates. */
 public final class PlanPrinter {
 
     private PlanPrinter() {
