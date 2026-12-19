@@ -46,9 +46,5 @@ public final class MorselQueue {
         public int current() {
             return current;
         }
-
-        boolean cancelled() {
-            return cancelled;
-        }
     }
 }
