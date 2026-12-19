@@ -613,10 +613,12 @@ grouped folders. The ungrouped aggregate runs them as a single group. Double
 because Q6's measured speed depends on it and a per-group array would put a
 store in that loop.
 
-Integer sums add with `Math.addExact`. DuckDB sums integers into a 128-bit
-type, so it is right where a `long` overflows; this engine cannot represent
-that answer, and returning a wrapped negative number would be worse than
-failing, so it fails. `MIN` and `MAX` use the same order as sorting, which
+Integer sums fail only when the final total does not fit in a `long`.
+`LongTotals` adds with wraparound and counts the wraps, so a sum that leaves
+the range and comes back is still exact. Failing at the first overflow would
+make the outcome depend on row order, and so on how threads split the rows.
+DuckDB sums integers into a 128-bit type, so it is right where this engine
+fails; returning a wrapped negative number would be worse than failing. `MIN` and `MAX` use the same order as sorting, which
 matters for NaN and for strings outside the basic multilingual plane. The
 vector engine has no string `MIN` or `MAX` kernel; those fold row by row with
 the row engine's accumulators.
@@ -1014,3 +1016,55 @@ that chunk is always read.
   included, over 15 DuckDB-written row groups and fails if a skipped group
   holds a match. Breaking any of the first four rules on purpose was caught.
 
+## Parallel queries return one thread's rows, in one thread's order
+
+`exec/parallel` runs a plan on several workers. SQL leaves most row orders
+open, but keeping the single-threaded order means every thread count can be
+compared row for row, so a race shows up as a failed test and not as a
+plausible reordering.
+
+- **A morsel is the unit of work**: one row group of a file, or about 16,384
+  rows of an in-memory table. Workers take the next one from an atomic counter,
+  so a slow morsel delays one worker and nobody waits for a fixed share.
+- **A worker runs the whole pipeline** on its morsel: scan, filter, project,
+  join probe, and its own partial aggregate or sort. Each worker builds its own
+  operators on its own thread. Only the morsel counter, read-only tables and
+  finished join tables are shared.
+- **Scans wrap shared batches.** A filter narrows a batch's selection in
+  place, so each worker gets its own `VectorBatch` around the same columns.
+- **Rows without a blocking operator** are copied into a slot per morsel, and
+  the slots are emitted in morsel order.
+- **Aggregates merge once, at the end.** Each group remembers its birth: the
+  morsel it first appeared in, then its number within that worker. Merging keeps the earliest birth and
+  output is sorted by it, which is the order one thread would have found them.
+- **Sorts add a hidden position column** as the last key, so no two rows tie.
+  Each worker sorts its own rows, and the runs are merged through a heap on
+  one thread. TopN does the same with at most n rows per worker.
+- **Join tables are built before the workers start**, on one thread, and only
+  read afterwards. The build side's own scan may run in parallel.
+- **A plain `LIMIT` over a scan runs on one thread**, because it stops after a
+  few batches and workers would read far past the limit.
+- **Float sums can differ in their last bits** between thread counts, since
+  addition order changes. Tests allow a relative 1e-9. `MIN` and `MAX` may
+  return either zero when a column holds both -0.0 and 0.0.
+- **The row engines stay single-threaded** and refuse more than one thread;
+  they exist as baselines.
+
+## A failed worker stops the query, and the query waits for every worker
+
+The first exception is kept and the morsel queue is cancelled, so the other
+workers stop at their next morsel. The caller waits until all of them have
+stopped and then rethrows the original exception. Returning earlier would let a
+worker read a file the caller is about to close.
+
+Workers are never interrupted. Interrupting a thread inside a `FileChannel`
+read closes the channel for every other reader, so one failed query would break
+the table. If the caller itself is interrupted, the query is cancelled, the
+workers are still waited for, and the interrupt is passed on.
+
+`ParallelFailureTest` injects read errors at the first, middle and last morsel,
+on both sides of a join, under every parallel operator at 2, 3, 8 and 32
+threads. It checks that the same exception comes out, that no read is still in
+flight, and that the engine then runs the same query correctly.
+`ParallelRepeatTest` runs eight queries 100 times at each of 1, 2, 3, 8 and 32
+threads, from memory and from Parquet, against one thread's exact order.
