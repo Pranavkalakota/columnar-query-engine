@@ -21,6 +21,9 @@ abstract class GroupFolder {
 
     abstract void fold(VectorBatch batch, int[] ordinals, int rows);
 
+    /** Adds another folder's first count groups; groupOf maps them here. */
+    abstract void merge(GroupFolder other, int[] groupOf, int count);
+
     /** The aggregate for a group, or null when nothing contributed. */
     abstract Object result(int group);
 
@@ -98,6 +101,14 @@ abstract class GroupFolder {
         }
 
         @Override
+        void merge(GroupFolder other, int[] groupOf, int count) {
+            Counter from = (Counter) other;
+            for (int i = 0; i < count; i++) {
+                counts[groupOf[i]] += from.counts[i];
+            }
+        }
+
+        @Override
         Object result(int group) {
             return counts[group];
         }
@@ -138,6 +149,15 @@ abstract class GroupFolder {
                     sums[group] += values[i];
                     counts[group]++;
                 }
+            }
+        }
+
+        @Override
+        void merge(GroupFolder other, int[] groupOf, int count) {
+            Sums from = (Sums) other;
+            for (int i = 0; i < count; i++) {
+                sums[groupOf[i]] += from.sums[i];
+                counts[groupOf[i]] += from.counts[i];
             }
         }
 
@@ -192,6 +212,16 @@ abstract class GroupFolder {
                     }
                     counts[group]++;
                 }
+            }
+        }
+
+        @Override
+        void merge(GroupFolder other, int[] groupOf, int count) {
+            LongSums from = (LongSums) other;
+            for (int i = 0; i < count; i++) {
+                sums.merge(groupOf[i], from.sums, i);
+                means[groupOf[i]] += from.means[i];
+                counts[groupOf[i]] += from.counts[i];
             }
         }
 

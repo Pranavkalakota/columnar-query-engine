@@ -11,6 +11,9 @@ public sealed interface Accumulator {
     /** The aggregate so far, or null when nothing contributed. */
     Object result();
 
+    /** Folds in another accumulator of the same kind. */
+    void merge(Accumulator other);
+
     static Accumulator create(AggregateFunction function, DataType resultType) {
         return switch (function) {
             case COUNT_STAR -> new CountRows();
@@ -32,6 +35,11 @@ public sealed interface Accumulator {
         }
 
         @Override
+        public void merge(Accumulator other) {
+            count += ((CountRows) other).count;
+        }
+
+        @Override
         public Object result() {
             return count;
         }
@@ -45,6 +53,11 @@ public sealed interface Accumulator {
             if (value != null) {
                 count++;
             }
+        }
+
+        @Override
+        public void merge(Accumulator other) {
+            count += ((CountValues) other).count;
         }
 
         @Override
@@ -66,6 +79,12 @@ public sealed interface Accumulator {
         }
 
         @Override
+        public void merge(Accumulator other) {
+            sum.merge(0, ((LongSum) other).sum, 0);
+            any |= ((LongSum) other).any;
+        }
+
+        @Override
         public Object result() {
             return any ? sum.total(0) : null;
         }
@@ -84,6 +103,12 @@ public sealed interface Accumulator {
         }
 
         @Override
+        public void merge(Accumulator other) {
+            sum += ((DoubleSum) other).sum;
+            any |= ((DoubleSum) other).any;
+        }
+
+        @Override
         public Object result() {
             return any ? sum : null;
         }
@@ -99,6 +124,12 @@ public sealed interface Accumulator {
                 sum += ((Number) value).doubleValue();
                 count++;
             }
+        }
+
+        @Override
+        public void merge(Accumulator other) {
+            sum += ((Average) other).sum;
+            count += ((Average) other).count;
         }
 
         @Override
@@ -140,6 +171,11 @@ public sealed interface Accumulator {
             @SuppressWarnings("unchecked")
             Comparable<Object> comparable = (Comparable<Object>) a;
             return comparable.compareTo(b);
+        }
+
+        @Override
+        public void merge(Accumulator other) {
+            accept(other.result());
         }
 
         @Override

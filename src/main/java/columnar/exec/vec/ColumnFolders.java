@@ -65,6 +65,14 @@ final class ColumnFolders {
         }
 
         @Override
+        void merge(GroupFolder other, int[] groupOf, int count) {
+            Count from = (Count) other;
+            for (int i = 0; i < count; i++) {
+                counts[groupOf[i]] += from.counts[i];
+            }
+        }
+
+        @Override
         Object result(int group) {
             return counts[group];
         }
@@ -119,6 +127,16 @@ final class ColumnFolders {
         }
 
         @Override
+        void merge(GroupFolder other, int[] groupOf, int count) {
+            IntegerSums from = (IntegerSums) other;
+            for (int i = 0; i < count; i++) {
+                sums.merge(groupOf[i], from.sums, i);
+                means[groupOf[i]] += from.means[i];
+                counts[groupOf[i]] += from.counts[i];
+            }
+        }
+
+        @Override
         Object result(int group) {
             if (counts[group] == 0) {
                 return null;
@@ -152,6 +170,17 @@ final class ColumnFolders {
             }
         }
 
+        /** Only the field this type uses is meaningful. */
+        private void offer(int group, long x, double d) {
+            int comparison = type == DataType.DOUBLE ? Ordering.compareDoubles(d, bestDouble[group])
+                    : Long.compare(x, bestLong[group]);
+            if (!seen[group] || better(comparison)) {
+                bestLong[group] = x;
+                bestDouble[group] = d;
+            }
+            seen[group] = true;
+        }
+
         private boolean better(int comparison) {
             return max ? comparison > 0 : comparison < 0;
         }
@@ -182,6 +211,16 @@ final class ColumnFolders {
                     }
                 }
                 seen[group] = true;
+            }
+        }
+
+        @Override
+        void merge(GroupFolder other, int[] groupOf, int count) {
+            Extremes from = (Extremes) other;
+            for (int i = 0; i < count; i++) {
+                if (from.seen[i]) {
+                    offer(groupOf[i], from.bestLong[i], from.bestDouble[i]);
+                }
             }
         }
 

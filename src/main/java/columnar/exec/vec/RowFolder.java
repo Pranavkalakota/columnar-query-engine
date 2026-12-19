@@ -46,6 +46,13 @@ final class RowFolder extends GroupFolder {
     }
 
     @Override
+    void merge(GroupFolder other, int[] groupOf, int count) {
+        for (int i = 0; i < count; i++) {
+            groups.get(groupOf[i]).merge(((RowFolder) other).groups.get(i));
+        }
+    }
+
+    @Override
     Object result(int group) {
         return groups.get(group).result();
     }

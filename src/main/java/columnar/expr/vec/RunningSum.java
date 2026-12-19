@@ -31,6 +31,11 @@ public final class RunningSum {
         return count == 0 ? null : sum / count;
     }
 
+    public void merge(RunningSum other) {
+        sum += other.sum;
+        count += other.count;
+    }
+
     /** Folds values a kernel already computed, skipping invalid rows. */
     public void addValues(double[] values, boolean[] valid, boolean allValid, int n) {
         double running = sum;

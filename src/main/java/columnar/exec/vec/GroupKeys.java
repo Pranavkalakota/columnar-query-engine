@@ -13,6 +13,7 @@ import java.util.function.IntUnaryOperator;
 public final class GroupKeys {
 
     private static final int INITIAL_BUCKETS = 1024;
+    private static final int MERGE_BATCH = 1024;
 
     private final List<String> names;
     private final GroupKeyStore[] stores;
@@ -80,6 +81,24 @@ public final class GroupKeys {
     /** A probe row's group, or -1; never adds one. */
     public int find(VectorBatch batch, int row, int[] probeColumns) {
         return lookup(batch, row, probeColumns, false);
+    }
+
+    /** Adds another table's groups; returns each one's ordinal here. */
+    int[] absorb(GroupKeys other) {
+        int[] groupOf = new int[other.groupCount];
+        int[] keyColumns = new int[stores.length];
+        Arrays.setAll(keyColumns, i -> i);
+        for (int from = 0; from < groupOf.length; from += MERGE_BATCH) {
+            int n = Math.min(MERGE_BATCH, groupOf.length - from);
+            VectorBatch batch = VectorBatch.allocate(schema, n);
+            for (int i = 0; i < n; i++) {
+                other.writeKey(from + i, batch, i);
+            }
+            for (int i = 0; i < n; i++) {
+                groupOf[from + i] = lookup(batch, i, keyColumns, true);
+            }
+        }
+        return groupOf;
     }
 
     /** Writes a group's key into an output row. */
