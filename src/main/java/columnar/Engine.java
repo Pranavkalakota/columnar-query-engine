@@ -1,6 +1,8 @@
 package columnar;
 
 import columnar.catalog.Catalog;
+import columnar.exec.parallel.ParallelGather;
+import columnar.exec.parallel.Pipeline;
 import columnar.exec.row.BoxedRowScan;
 import columnar.exec.row.Row;
 import columnar.exec.row.RowAggregate;
@@ -72,13 +74,16 @@ public final class Engine {
         if (config.engine() != expected) {
             throw new IllegalArgumentException("expected a " + expected + " config, got " + config);
         }
-        if (config.threads() != 1) {
-            throw new UnsupportedOperationException("only one thread is supported, got " + config.threads());
+        if (config.threads() != 1 && expected != EngineKind.VECTOR) {
+            throw new UnsupportedOperationException(expected + " runs on one thread, got " + config.threads());
         }
     }
 
     private VectorOperator vector(Plan plan, ExecConfig config) {
         int size = config.batchSize();
+        if (config.threads() > 1 && streams(plan) && !(plan instanceof Plan.Scan)) {
+            return new ParallelGather(pipeline(plan, config), config.threads());
+        }
         return switch (plan) {
             case Plan.Scan s -> {
                 VectorOperator scan = new VectorScan(cut(s.table(), size));
@@ -95,10 +100,47 @@ public final class Engine {
             case Plan.Sort s -> new VectorSort(vector(s.input(), config), s.keys(), size);
             case Plan.Limit l when l.input() instanceof Plan.Sort s ->
                     new VectorTopN(vector(s.input(), config), s.keys(), l.count(), size);
-            case Plan.Limit l -> new VectorLimit(vector(l.input(), config), l.count());
+            case Plan.Limit l -> new VectorLimit(vector(l.input(),
+                    streams(l.input()) ? config.threads(1) : config), l.count());
             case Plan.Join j -> new VectorHashJoin(vector(j.probe(), config), vector(j.build(), config),
                     j.probeKeys(), j.buildKeys(), size);
         };
+    }
+
+    /** Whether rows flow from a scan with nothing holding them back. */
+    private static boolean streams(Plan plan) {
+        return switch (plan) {
+            case Plan.Scan s -> true;
+            case Plan.FileScan s -> true;
+            case Plan.Filter f -> streams(f.input());
+            case Plan.Project p -> streams(p.input());
+            case Plan.Join j -> streams(j.probe());
+            default -> false;
+        };
+    }
+
+    /** The same operators as vector(), for a plan that streams. */
+    private Pipeline pipeline(Plan plan, ExecConfig config) {
+        int size = config.batchSize();
+        return switch (plan) {
+            case Plan.Scan s -> {
+                Pipeline scan = Pipeline.over(cut(s.table(), size), config.morselRows());
+                yield s.columns().isEmpty() ? scan
+                        : scan.then(in -> new VectorProject(in, s.columns(), refs(s.columns())));
+            }
+            case Plan.FileScan s -> filePipeline(s, null, config);
+            case Plan.Filter f -> (f.input() instanceof Plan.FileScan s ? filePipeline(s, f.predicate(), config)
+                    : pipeline(f.input(), config)).then(in -> new VectorFilter(in, f.predicate()));
+            case Plan.Project p -> pipeline(p.input(), config)
+                    .then(in -> new VectorProject(in, p.names(), p.expressions()));
+            case Plan.Join j -> pipeline(j.probe(), config)
+                    .join(vector(j.build(), config), j.probeKeys(), j.buildKeys(), size);
+            default -> throw new IllegalArgumentException("not a streaming plan: " + plan);
+        };
+    }
+
+    private static Pipeline filePipeline(Plan.FileScan s, Expr predicate, ExecConfig config) {
+        return Pipeline.over(s.file(), s.schema().names(), config.zoneMaps() ? predicate : null, config.batchSize());
     }
 
     private RowOperator row(Plan plan, ExecConfig config) {

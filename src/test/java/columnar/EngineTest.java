@@ -171,7 +171,7 @@ class EngineTest {
     void refusesBadConfigs() {
         Plan plan = TpchPlans.q6(lineitem);
         Engine engine = new Engine();
-        assertThrows(UnsupportedOperationException.class, () -> engine.execute(plan, ExecConfig.vector().threads(4)));
+        assertThrows(UnsupportedOperationException.class, () -> engine.execute(plan, ExecConfig.rowTuned().threads(4)));
         assertThrows(IllegalArgumentException.class, () -> engine.vectorPlan(plan, ExecConfig.rowTuned()));
         assertThrows(IllegalArgumentException.class, () -> engine.rowPlan(plan, ExecConfig.vector()));
         assertThrows(IllegalArgumentException.class, () -> ExecConfig.vector().batchSize(0));
