@@ -135,4 +135,18 @@ class ReplTest {
         assertTrue(out.contains("FileScan nums 2 columns (10,000 rows)"), out);
         assertTrue(out.contains("Error: could not load " + dir + "/missing.parquet: no such file"), out);
     }
+
+    @Test
+    @DisplayName(".threads runs the vector engine on workers; row engines stay on one")
+    void threads() throws IOException {
+        String sql = "SELECT count(*) AS n FROM lineitem WHERE l_quantity < 10;\n";
+        String out = run(".threads 0\n.threads x\n" + sql + ".threads 4\n.timer on\n" + sql + ".engine rowtuned\n" + sql);
+        assertEquals(3, out.split("Error: usage: .threads <n>, a positive number", -1).length, out);
+        assertTrue(out.contains(" ms on vector, 4 threads\n"), out);
+        assertTrue(out.contains(" ms on rowtuned\n"), out);
+        String[] counts = out.lines().filter(l -> l.matches("\\| \\d+ \\|")).toArray(String[]::new);
+        assertEquals(3, counts.length, out);
+        assertEquals(counts[0], counts[1]);
+        assertEquals(counts[0], counts[2]);
+    }
 }

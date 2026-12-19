@@ -35,6 +35,7 @@ public final class Repl {
     private final ResultPrinter printer = new ResultPrinter(40);
     private EngineKind kind = EngineKind.VECTOR;
     private int batchSize = ExecConfig.DEFAULT_BATCH_SIZE;
+    private int threads = 1;
     private boolean timer = true;
     private final Set<String> rulesOff = new TreeSet<>();
 
@@ -106,7 +107,8 @@ public final class Repl {
             double millis = (System.nanoTime() - start) / 1e6;
             printer.print(result, out);
             if (timer) {
-                out.printf("Run time: %.1f ms on %s%n", millis, name(ran));
+                String workers = threads > 1 && ran == EngineKind.VECTOR ? ", " + threads + " threads" : "";
+                out.printf("Run time: %.1f ms on %s%s%n", millis, name(ran), workers);
             }
         } catch (SqlException e) {
             out.println("Error: " + e.getMessage());
@@ -129,6 +131,7 @@ public final class Repl {
                     .schema <table>    show a table's columns
                     .engine <kind>     row, rowtuned or vector
                     .batch <n>         rows per batch
+                    .threads <n>       worker threads, vector engine only
                     .timer on|off      print each query's run time
                     .rule <name> on|off switch an optimizer rule; .rule lists them
                     .quit              leave""");
@@ -137,6 +140,7 @@ public final class Repl {
             case ".schema" -> schema(words);
             case ".engine" -> engine(words);
             case ".batch" -> batch(words);
+            case ".threads" -> threads(words);
             case ".timer" -> {
                 if (words.length == 2 && (words[1].equals("on") || words[1].equals("off"))) {
                     timer = words[1].equals("on");
@@ -152,7 +156,8 @@ public final class Repl {
     }
 
     private ExecConfig config(EngineKind engine) {
-        return ExecConfig.of(engine).batchSize(batchSize).withRulesOff(rulesOff);
+        ExecConfig config = ExecConfig.of(engine).batchSize(batchSize).withRulesOff(rulesOff);
+        return engine == EngineKind.VECTOR ? config.threads(threads) : config;
     }
 
     private void rule(String[] words) {
@@ -201,6 +206,16 @@ public final class Repl {
             batchSize = size;
         } catch (RuntimeException e) {
             out.println("Error: usage: .batch <rows>, a positive number");
+        }
+    }
+
+    private void threads(String[] words) {
+        try {
+            int count = Integer.parseInt(words[1]);
+            ExecConfig.vector().threads(count);
+            threads = count;
+        } catch (RuntimeException e) {
+            out.println("Error: usage: .threads <n>, a positive number");
         }
     }
 
