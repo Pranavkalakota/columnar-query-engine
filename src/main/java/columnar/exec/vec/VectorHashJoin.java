@@ -33,7 +33,7 @@ public final class VectorHashJoin implements VectorOperator {
         this(probe, build, new JoinTable(build.schema(), buildKeys), probeKeys, batchSize);
     }
 
-    /** Probes a table that is already built, which others may share. */
+    /** Probes a built table, which others may share. */
     public VectorHashJoin(VectorOperator probe, JoinTable table, List<String> probeKeys, int batchSize) {
         this(probe, null, table, probeKeys, batchSize);
     }

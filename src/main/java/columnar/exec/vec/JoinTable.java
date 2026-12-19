@@ -6,7 +6,7 @@ import columnar.vector.VectorBatch;
 import java.util.Arrays;
 import java.util.List;
 
-/** A join's build side; read-only once built, so probes may share it. */
+/** A join's build side; read-only and shareable once built. */
 public final class JoinTable {
 
     private final Schema schema;

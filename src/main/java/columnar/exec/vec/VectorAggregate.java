@@ -68,7 +68,7 @@ public final class VectorAggregate implements PartialAggregate<VectorAggregate> 
         return oneRow();
     }
 
-    /** One row has no order, so the morsel does not matter. */
+    /** One row has no order, so morsels are ignored. */
     @Override
     public void accumulate(IntSupplier morsel) {
         drained = true;

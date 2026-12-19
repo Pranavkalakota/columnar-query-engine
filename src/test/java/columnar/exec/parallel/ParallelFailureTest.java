@@ -33,7 +33,7 @@ class ParallelFailureTest {
 
     private static final int GROUPS = 4_000;
 
-    /** Made-up rows, with one group that can be told to fail. */
+    /** Made-up rows, with one group that can fail. */
     private static final class FaultyFile implements RowGroupFile {
         private final Schema schema;
         private final AtomicInteger reads = new AtomicInteger();

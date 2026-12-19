@@ -9,7 +9,7 @@ import columnar.vector.VectorBatch;
 import java.util.ArrayList;
 import java.util.List;
 
-/** An aggregate with no kernel, folded with the row engine's accumulators. */
+/** An aggregate without a kernel, using the row engine's accumulators. */
 final class RowFolder extends GroupFolder {
 
     private final Aggregate aggregate;

@@ -22,7 +22,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/** Phase gate: 1, 2, 3, 8 and 32 threads, 100 runs each, all alike. */
+/** Every thread count, 100 runs each, all alike. */
 @Timeout(300)
 class ParallelRepeatTest {
 

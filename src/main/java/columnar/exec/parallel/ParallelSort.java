@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiFunction;
 
-/** Each worker sorts its own rows; the runs are merged on demand. */
+/** Workers sort their own rows; the runs are merged. */
 public final class ParallelSort implements VectorOperator {
 
     private final Pipeline pipeline;
@@ -22,11 +22,11 @@ public final class ParallelSort implements VectorOperator {
     private final Schema schema;
     private final BatchOrder order;
     private List<Run> runs;
-    /** Runs with rows left, the one to emit next on top. */
+    /** Runs with rows left, the next one on top. */
     private int[] heap;
     private int live;
 
-    /** The sorter is a full sort or a TopN, over the keys it is given. */
+    /** The sorter is a full sort or a TopN. */
     public ParallelSort(Pipeline pipeline, BiFunction<VectorOperator, List<SortKey>, VectorOperator> sorter,
             List<SortKey> keys, int batchSize, int threads) {
         this.pipeline = pipeline;
@@ -48,7 +48,7 @@ public final class ParallelSort implements VectorOperator {
             return batches.get(batch);
         }
 
-        /** Moves on n rows within the batch; false at the end. */
+        /** Moves on n rows; false at the end. */
         boolean advance(int n) {
             row += n;
             if (row == current().rowCount()) {
@@ -116,7 +116,7 @@ public final class ParallelSort implements VectorOperator {
         IntHeap.heapify(heap, live, this::sooner);
     }
 
-    /** Rows of the top run, in this batch, before any other run's. */
+    /** How many of the top run's rows come next. */
     private int leading(Run top, int limit) {
         int most = Math.min(limit, top.current().rowCount() - top.row);
         if (live == 1) {

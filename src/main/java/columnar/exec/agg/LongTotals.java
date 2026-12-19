@@ -2,11 +2,11 @@ package columnar.exec.agg;
 
 import java.util.Arrays;
 
-/** Exact long sums per group; only the final total can overflow. */
+/** Exact long sums; only the final total can overflow. */
 public final class LongTotals {
 
     private long[] sums;
-    /** Times each sum wrapped past 64 bits; null until one does. */
+    /** Times each sum wrapped; null until one does. */
     private int[] wraps;
 
     public LongTotals() {

@@ -19,7 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/** Any thread count gives one thread's rows, in one thread's order. */
+/** Any thread count gives one thread's rows and order. */
 class ParallelSqlTest {
 
     static final int[] THREADS = {2, 3, 8, 32};

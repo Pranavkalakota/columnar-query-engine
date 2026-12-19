@@ -194,7 +194,7 @@ class EquivalenceMatrixTest {
         return cells;
     }
 
-    /** One test per engine and source, under the config each engine gets. */
+    /** One test per engine and source. */
     private static List<DynamicNode> cells(Engine engine, Query query, ResultTable[] expected,
             Function<EngineKind, ExecConfig> configs) {
         List<DynamicNode> cells = new ArrayList<>();

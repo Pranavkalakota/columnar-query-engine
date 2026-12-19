@@ -78,7 +78,7 @@ public final class WorkerPool {
         queue.cancel();
     }
 
-    /** Waits for every worker, even when interrupted; says whether it was. */
+    /** Waits for every worker; true if interrupted meanwhile. */
     private static boolean await(CountDownLatch running, MorselQueue queue) {
         boolean interrupted = false;
         while (true) {

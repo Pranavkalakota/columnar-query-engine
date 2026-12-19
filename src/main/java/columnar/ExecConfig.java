@@ -60,7 +60,7 @@ public record ExecConfig(EngineKind engine, int batchSize, int threads, int mors
         return new ExecConfig(engine, batchSize, count, morselRows, zoneMaps, rulesOff);
     }
 
-    /** Table rows a worker claims at once; files use row groups. */
+    /** Table rows claimed at once; files use row groups. */
     public ExecConfig morselRows(int rows) {
         return new ExecConfig(engine, batchSize, threads, rows, zoneMaps, rulesOff);
     }

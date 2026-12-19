@@ -125,7 +125,7 @@ public final class Engine {
         };
     }
 
-    /** Whether rows flow from a scan with nothing holding them back. */
+    /** Whether rows flow straight from a scan. */
     private static boolean streams(Plan plan) {
         return switch (plan) {
             case Plan.Scan s -> true;

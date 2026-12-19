@@ -19,7 +19,7 @@ public final class VectorFileScan implements VectorOperator {
     private final Schema schema;
     private final Expr prune;
     private final int size;
-    /** Names the next group or -1; null reads them in order. */
+    /** Names the next group or -1; null means in order. */
     private final IntSupplier claims;
     private VectorBatch out;
     private VectorBatch group;

@@ -27,7 +27,7 @@ abstract class GroupFolder {
     /** The aggregate for a group, or null when nothing contributed. */
     abstract Object result(int group);
 
-    /** A kernel folder, or the row-by-row one when there is none. */
+    /** A kernel folder, or else the row-by-row one. */
     static GroupFolder forAggregate(Aggregate aggregate, Schema input) {
         try {
             return kernelFor(aggregate, input);

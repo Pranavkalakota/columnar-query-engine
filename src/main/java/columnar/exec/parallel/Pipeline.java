@@ -15,7 +15,7 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
-/** A scan and the streaming operators above it, copied per worker. */
+/** A scan and its streaming operators, copied per worker. */
 public final class Pipeline {
 
     private final int morsels;
@@ -45,7 +45,7 @@ public final class Pipeline {
         return this;
     }
 
-    /** Adds a join, built once up front and probed by every worker. */
+    /** Adds a join, built once and probed by every worker. */
     public Pipeline join(VectorOperator build, List<String> probeKeys, List<String> buildKeys, int size) {
         JoinTable table = new JoinTable(build.schema(), buildKeys);
         preparations.add(() -> {
