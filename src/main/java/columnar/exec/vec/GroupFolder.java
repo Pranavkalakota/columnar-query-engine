@@ -2,6 +2,7 @@ package columnar.exec.vec;
 
 import columnar.exec.agg.Aggregate;
 import columnar.exec.agg.AggregateFunction;
+import columnar.exec.agg.LongTotals;
 import columnar.expr.Expr;
 import columnar.expr.vec.DoubleCompiler;
 import columnar.expr.vec.DoubleKernel;
@@ -153,7 +154,7 @@ abstract class GroupFolder {
     private static final class LongSums extends GroupFolder {
         private final LongKernel kernel;
         private final boolean mean;
-        private long[] sums = new long[64];
+        private final LongTotals sums = new LongTotals();
         private double[] means = new double[64];
         private long[] counts = new long[64];
         private long[] values = new long[0];
@@ -166,9 +167,9 @@ abstract class GroupFolder {
 
         @Override
         void ensure(int groups) {
-            if (groups > sums.length) {
-                int size = Math.max(groups, sums.length * 2);
-                sums = Arrays.copyOf(sums, size);
+            sums.ensure(groups);
+            if (groups > counts.length) {
+                int size = Math.max(groups, counts.length * 2);
                 means = Arrays.copyOf(means, size);
                 counts = Arrays.copyOf(counts, size);
             }
@@ -187,7 +188,7 @@ abstract class GroupFolder {
                     if (mean) {
                         means[group] += values[i];
                     } else {
-                        sums[group] = Math.addExact(sums[group], values[i]);
+                        sums.add(group, values[i]);
                     }
                     counts[group]++;
                 }
@@ -199,7 +200,7 @@ abstract class GroupFolder {
             if (counts[group] == 0) {
                 return null;
             }
-            return mean ? (Object) (means[group] / counts[group]) : (Object) sums[group];
+            return mean ? (Object) (means[group] / counts[group]) : (Object) sums.total(group);
         }
     }
 }

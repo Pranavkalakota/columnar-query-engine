@@ -54,20 +54,20 @@ public sealed interface Accumulator {
     }
 
     final class LongSum implements Accumulator {
-        private long sum;
+        private final LongTotals sum = new LongTotals(1);
         private boolean any;
 
         @Override
         public void accept(Object value) {
             if (value != null) {
-                sum = Math.addExact(sum, ((Number) value).longValue());
+                sum.add(0, ((Number) value).longValue());
                 any = true;
             }
         }
 
         @Override
         public Object result() {
-            return any ? sum : null;
+            return any ? sum.total(0) : null;
         }
     }
 

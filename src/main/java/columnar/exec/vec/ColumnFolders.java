@@ -1,5 +1,6 @@
 package columnar.exec.vec;
 
+import columnar.exec.agg.LongTotals;
 import columnar.types.DataType;
 import columnar.types.Ordering;
 import columnar.vector.ColumnVector;
@@ -74,7 +75,7 @@ final class ColumnFolders {
         private final int column;
         private final boolean wide;
         private final boolean mean;
-        private long[] sums = new long[64];
+        private final LongTotals sums = new LongTotals();
         private double[] means = new double[64];
         private long[] counts = new long[64];
 
@@ -86,9 +87,9 @@ final class ColumnFolders {
 
         @Override
         void ensure(int groups) {
-            if (groups > sums.length) {
-                int n = size(groups, sums.length);
-                sums = Arrays.copyOf(sums, n);
+            sums.ensure(groups);
+            if (groups > counts.length) {
+                int n = size(groups, counts.length);
                 means = Arrays.copyOf(means, n);
                 counts = Arrays.copyOf(counts, n);
             }
@@ -111,7 +112,7 @@ final class ColumnFolders {
                 if (mean) {
                     means[group] += x;
                 } else {
-                    sums[group] = Math.addExact(sums[group], x);
+                    sums.add(group, x);
                 }
                 counts[group]++;
             }
@@ -122,7 +123,7 @@ final class ColumnFolders {
             if (counts[group] == 0) {
                 return null;
             }
-            return mean ? (Object) (means[group] / counts[group]) : (Object) sums[group];
+            return mean ? (Object) (means[group] / counts[group]) : (Object) sums.total(group);
         }
     }
 
