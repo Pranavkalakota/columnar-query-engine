@@ -52,6 +52,7 @@ class EquivalenceMatrixTest {
     private static final int U_ROWS = 600;
     /** No batch size divides this, so batches straddle its end. */
     private static final int GROUP_ROWS = 3001;
+    private static final int[] THREADS = {2, 3, 8, 32};
 
     private static final Schema T = Schema.of(
             Field.of("t_id", DataType.INT64), Field.of("t_k", DataType.INT32),
@@ -169,6 +170,10 @@ class EquivalenceMatrixTest {
                 sizes.add(DynamicContainer.dynamicContainer("batch " + batchSize,
                         cells(engine, query, expected, kind -> ExecConfig.of(kind).batchSize(batchSize))));
             }
+            for (int threads : THREADS) {
+                sizes.add(DynamicContainer.dynamicContainer("threads " + threads, parallelCells(engine, query,
+                        expected, threads)));
+            }
             List<Set<String>> offs = new ArrayList<>(List.of(Set.copyOf(Optimizer.names())));
             Optimizer.names().forEach(rule -> offs.add(Set.of(rule)));
             for (Set<String> off : offs) {
@@ -179,6 +184,16 @@ class EquivalenceMatrixTest {
         });
     }
 
+    /** The vector engine on several threads, over every source. */
+    private static List<DynamicNode> parallelCells(Engine engine, Query query, ResultTable[] expected, int threads) {
+        List<DynamicNode> cells = new ArrayList<>();
+        for (Source source : Source.values()) {
+            ExecConfig config = ExecConfig.vector().threads(threads).zoneMaps(source != Source.COLFILE_NO_ZONE_MAPS);
+            cells.add(cell(engine, query, expected, source, config));
+        }
+        return cells;
+    }
+
     /** One test per engine and source, under the config each engine gets. */
     private static List<DynamicNode> cells(Engine engine, Query query, ResultTable[] expected,
             Function<EngineKind, ExecConfig> configs) {
@@ -186,22 +201,27 @@ class EquivalenceMatrixTest {
         for (EngineKind kind : EngineKind.values()) {
             for (Source source : Source.values()) {
                 ExecConfig config = configs.apply(kind).zoneMaps(source != Source.COLFILE_NO_ZONE_MAPS);
-                cells.add(DynamicTest.dynamicTest(kind + " " + source, () -> {
-                    if (expected[0] == null) {
-                        expected[0] = oracle.query(query.sql());
-                    }
-                    Plan plan = switch (source) {
-                        case MEMORY -> query.plan().get();
-                        case PARQUET -> onFiles(query.plan().get(), PARQUET::get);
-                        default -> onFiles(query.plan().get(), table -> FILES.computeIfAbsent(table,
-                                EquivalenceMatrixTest::file));
-                    };
-                    assertMatches(expected[0], engine.execute(plan, config), query.ordered(),
-                            query.name() + " on " + source + " " + config);
-                }));
+                cells.add(cell(engine, query, expected, source, config));
             }
         }
         return cells;
+    }
+
+    private static DynamicNode cell(Engine engine, Query query, ResultTable[] expected, Source source,
+            ExecConfig config) {
+        return DynamicTest.dynamicTest(config.engine() + " " + source, () -> {
+            if (expected[0] == null) {
+                expected[0] = oracle.query(query.sql());
+            }
+            Plan plan = switch (source) {
+                case MEMORY -> query.plan().get();
+                case PARQUET -> onFiles(query.plan().get(), PARQUET::get);
+                default -> onFiles(query.plan().get(), table -> FILES.computeIfAbsent(table,
+                        EquivalenceMatrixTest::file));
+            };
+            assertMatches(expected[0], engine.execute(plan, config), query.ordered(),
+                    query.name() + " on " + source + " " + config);
+        });
     }
 
     /** The same plan, with every table scan reading a file. */
