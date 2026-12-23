@@ -12,6 +12,7 @@ public final class JoinTable {
     private final Schema schema;
     private final List<String> keyNames;
     private final int[] keyColumns;
+    private final boolean padded;
     private GroupKeys keys;
     private ColumnBuffer[] columns;
     private int[] head = new int[0];
@@ -21,6 +22,12 @@ public final class JoinTable {
     private int rows;
 
     public JoinTable(Schema schema, List<String> keyNames) {
+        this(schema, keyNames, false);
+    }
+
+    /** Padded tables end with an all-NULL row for left joins. */
+    public JoinTable(Schema schema, List<String> keyNames, boolean padded) {
+        this.padded = padded;
         this.schema = schema;
         this.keyNames = List.copyOf(keyNames);
         this.keyColumns = keyNames.stream().mapToInt(schema::requireIndexOf).toArray();
@@ -54,6 +61,23 @@ public final class JoinTable {
                 link(keys.ordinalOf(batch, keep[i]));
             }
         }
+        if (padded) {
+            for (ColumnBuffer column : columns) {
+                column.appendNull();
+            }
+        }
+    }
+
+    /** The all-NULL row a left join pads misses with. */
+    int nullRow() {
+        if (!padded) {
+            throw new IllegalStateException("an inner join table has no NULL row");
+        }
+        return rows;
+    }
+
+    boolean padded() {
+        return padded;
     }
 
     private void link(int key) {

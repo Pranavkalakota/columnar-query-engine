@@ -8,13 +8,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/** Inner equi-join: hash the build side, probe by batch. */
+/** Equi-join: hash the build side, probe by batch. */
 public final class VectorHashJoin implements VectorOperator {
 
     private final VectorOperator probe;
     /** Null when the table was built elsewhere and is shared. */
     private final VectorOperator build;
     private final JoinTable table;
+    private final boolean left;
     private final List<String> probeKeys;
     private final int[] probeKeyColumns;
     private final int probeWidth;
@@ -30,7 +31,13 @@ public final class VectorHashJoin implements VectorOperator {
 
     public VectorHashJoin(VectorOperator probe, VectorOperator build,
             List<String> probeKeys, List<String> buildKeys, int batchSize) {
-        this(probe, build, new JoinTable(build.schema(), buildKeys), probeKeys, batchSize);
+        this(probe, build, probeKeys, buildKeys, batchSize, false);
+    }
+
+    /** Left keeps every probe row, with NULLs where nothing matched. */
+    public VectorHashJoin(VectorOperator probe, VectorOperator build,
+            List<String> probeKeys, List<String> buildKeys, int batchSize, boolean left) {
+        this(probe, build, new JoinTable(build.schema(), buildKeys, left), probeKeys, batchSize);
     }
 
     /** Probes a built table, which others may share. */
@@ -50,6 +57,7 @@ public final class VectorHashJoin implements VectorOperator {
         this.probe = probe;
         this.build = build;
         this.table = table;
+        this.left = table.padded();
         this.probeKeys = List.copyOf(probeKeys);
         this.batchSize = batchSize;
         this.probeKeyColumns = probeKeys.stream().mapToInt(probe.schema()::requireIndexOf).toArray();
@@ -62,7 +70,9 @@ public final class VectorHashJoin implements VectorOperator {
         }
         this.probeWidth = probe.schema().size();
         List<Field> fields = new ArrayList<>(probe.schema().fields());
-        fields.addAll(table.schema().fields());
+        for (Field f : table.schema().fields()) {
+            fields.add(left ? Field.of(f.name(), f.type()) : f);
+        }
         this.schema = Schema.of(fields);
     }
 
@@ -115,9 +125,33 @@ public final class VectorHashJoin implements VectorOperator {
             keep = new int[batch.selectedCount()];
         }
         int n = JoinTable.nonNullKeys(batch, probeKeyColumns, keep);
+        if (left) {
+            padMisses(batch, n);
+            return;
+        }
         for (int i = 0; i < n; i++) {
             for (int b = table.first(batch, keep[i], probeKeyColumns); b >= 0; b = table.after(b)) {
                 addMatch(keep[i], b);
+            }
+        }
+    }
+
+    /** Every row in order; misses get the NULL row. */
+    private void padMisses(VectorBatch batch, int n) {
+        int[] sel = batch.selection();
+        int all = batch.selectedCount();
+        int k = 0;
+        for (int i = 0; i < all; i++) {
+            int row = sel == null ? i : sel[i];
+            int before = matches;
+            if (k < n && keep[k] == row) {
+                k++;
+                for (int b = table.first(batch, row, probeKeyColumns); b >= 0; b = table.after(b)) {
+                    addMatch(row, b);
+                }
+            }
+            if (matches == before) {
+                addMatch(row, table.nullRow());
             }
         }
     }
@@ -143,6 +177,6 @@ public final class VectorHashJoin implements VectorOperator {
 
     @Override
     public String toString() {
-        return "VectorHashJoin(on " + probeKeys + ")";
+        return (left ? "VectorLeftHashJoin" : "VectorHashJoin") + "(on " + probeKeys + ")";
     }
 }

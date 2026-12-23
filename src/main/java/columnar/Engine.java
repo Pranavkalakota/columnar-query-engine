@@ -121,7 +121,7 @@ public final class Engine {
             case Plan.Limit l -> new VectorLimit(vector(l.input(),
                     streams(l.input()) ? config.threads(1) : config), l.count());
             case Plan.Join j -> new VectorHashJoin(vector(j.probe(), config), vector(j.build(), config),
-                    j.probeKeys(), j.buildKeys(), size);
+                    j.probeKeys(), j.buildKeys(), size, j.left());
         };
     }
 
@@ -152,7 +152,7 @@ public final class Engine {
             case Plan.Project p -> pipeline(p.input(), config)
                     .then(in -> new VectorProject(in, p.names(), p.expressions()));
             case Plan.Join j -> pipeline(j.probe(), config)
-                    .join(vector(j.build(), config), j.probeKeys(), j.buildKeys(), size);
+                    .join(vector(j.build(), config), j.probeKeys(), j.buildKeys(), size, j.left());
             default -> throw new IllegalArgumentException("not a streaming plan: " + plan);
         };
     }
@@ -184,7 +184,7 @@ public final class Engine {
                     new RowTopN(row(s.input(), config), s.keys(), l.count());
             case Plan.Limit l -> new RowLimit(row(l.input(), config), l.count());
             case Plan.Join j -> new RowHashJoin(row(j.probe(), config), row(j.build(), config),
-                    j.probeKeys(), j.buildKeys());
+                    j.probeKeys(), j.buildKeys(), j.left());
         };
     }
 

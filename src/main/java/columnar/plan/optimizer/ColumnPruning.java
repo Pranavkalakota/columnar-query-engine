@@ -49,7 +49,7 @@ public final class ColumnPruning implements Rule {
                 Set<String> uses = names(needed);
                 uses.addAll(j.probeKeys());
                 uses.addAll(j.buildKeys());
-                yield new Plan.Join(prune(j.probe(), uses), prune(j.build(), uses), j.probeKeys(), j.buildKeys());
+                yield j.over(prune(j.probe(), uses), prune(j.build(), uses));
             }
         };
     }

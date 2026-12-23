@@ -8,7 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Row-at-a-time inner equi-join, the vector join's baseline. */
+/** Row-at-a-time equi-join, the vector join's baseline. */
 public final class RowHashJoin implements RowOperator {
 
     private final RowOperator probe;
@@ -20,6 +20,9 @@ public final class RowHashJoin implements RowOperator {
     private final DataType[] buildTypes;
     private final Schema schema;
     private final ObjectRow out;
+    private final boolean left;
+    /** One all-NULL build row, for left-join misses. */
+    private final List<Object[]> padding;
     private final Map<List<Object>, List<Object[]>> table = new LinkedHashMap<>();
     private Object[] probeValues;
     private List<Object[]> matches = List.of();
@@ -27,6 +30,12 @@ public final class RowHashJoin implements RowOperator {
     private boolean built;
 
     public RowHashJoin(RowOperator probe, RowOperator build, List<String> probeKeys, List<String> buildKeys) {
+        this(probe, build, probeKeys, buildKeys, false);
+    }
+
+    /** Left keeps every probe row, with NULLs where nothing matched. */
+    public RowHashJoin(RowOperator probe, RowOperator build, List<String> probeKeys, List<String> buildKeys,
+            boolean left) {
         if (probeKeys.isEmpty() || probeKeys.size() != buildKeys.size()) {
             throw new IllegalArgumentException("a join needs matching key lists, got " + probeKeys + " and " + buildKeys);
         }
@@ -38,18 +47,22 @@ public final class RowHashJoin implements RowOperator {
         this.probeTypes = types(probe.schema());
         this.buildTypes = types(build.schema());
         for (int k = 0; k < probeKeyColumns.length; k++) {
-            DataType left = probeTypes[probeKeyColumns[k]];
-            DataType right = buildTypes[buildKeyColumns[k]];
-            if (left != right) {
-                throw new UnsupportedOperationException("cannot join " + left + " with " + right);
+            DataType probeType = probeTypes[probeKeyColumns[k]];
+            DataType buildType = buildTypes[buildKeyColumns[k]];
+            if (probeType != buildType) {
+                throw new UnsupportedOperationException("cannot join " + probeType + " with " + buildType);
             }
-            if (left == DataType.DOUBLE || left == DataType.BOOLEAN) {
-                throw new UnsupportedOperationException("cannot join on " + left);
+            if (probeType == DataType.DOUBLE || probeType == DataType.BOOLEAN) {
+                throw new UnsupportedOperationException("cannot join on " + probeType);
             }
         }
         List<Field> fields = new ArrayList<>(probe.schema().fields());
-        fields.addAll(build.schema().fields());
+        for (Field f : build.schema().fields()) {
+            fields.add(left ? Field.of(f.name(), f.type()) : f);
+        }
         this.schema = Schema.of(fields);
+        this.left = left;
+        this.padding = List.<Object[]>of(new Object[buildTypes.length]);
         this.out = new ObjectRow(schema);
     }
 
@@ -99,6 +112,9 @@ public final class RowHashJoin implements RowOperator {
             List<Object> key = probeKey(row);
             matches = key == null ? List.of() : table.getOrDefault(key, List.of());
             cursor = 0;
+            if (matches.isEmpty() && left) {
+                matches = padding;
+            }
             if (!matches.isEmpty()) {
                 probeValues = RowValues.copy(row, probeTypes);
             }
@@ -157,6 +173,6 @@ public final class RowHashJoin implements RowOperator {
 
     @Override
     public String toString() {
-        return "RowHashJoin(on " + buildKeys + ")";
+        return (left ? "RowLeftHashJoin" : "RowHashJoin") + "(on " + buildKeys + ")";
     }
 }

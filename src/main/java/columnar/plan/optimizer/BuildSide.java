@@ -17,7 +17,9 @@ public final class BuildSide implements Rule {
     @Override
     public Plan apply(Plan plan) {
         Plan in = Plans.map(plan, this::apply);
-        if (!(in instanceof Plan.Join j) || Estimates.rows(j.build()) <= Estimates.rows(j.probe())) {
+        // A left join must probe with its kept side.
+        if (!(in instanceof Plan.Join j) || j.left()
+                || Estimates.rows(j.build()) <= Estimates.rows(j.probe())) {
             return in;
         }
         List<String> names = j.schema().names();

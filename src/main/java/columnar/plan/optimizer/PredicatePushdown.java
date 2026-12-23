@@ -74,7 +74,7 @@ public final class PredicatePushdown implements Rule {
         return filter(new Plan.Aggregation(push(a.input(), down), a.keys(), a.aggregates()), stay);
     }
 
-    /** Inner joins only, so each side takes its own conjuncts. */
+    /** A left join keeps filters on its padded side above. */
     private Plan join(Plan.Join j, List<Expr> above) {
         Set<String> probe = names();
         probe.addAll(j.probe().schema().names());
@@ -85,10 +85,9 @@ public final class PredicatePushdown implements Rule {
         List<Expr> stay = new ArrayList<>();
         for (Expr c : above) {
             Set<String> read = Exprs.columns(c);
-            (probe.containsAll(read) ? left : build.containsAll(read) ? right : stay).add(c);
+            (probe.containsAll(read) ? left : !j.left() && build.containsAll(read) ? right : stay).add(c);
         }
-        return filter(new Plan.Join(push(j.probe(), left), push(j.build(), right), j.probeKeys(),
-                j.buildKeys()), stay);
+        return filter(j.over(push(j.probe(), left), push(j.build(), right)), stay);
     }
 
     private static Plan filter(Plan plan, Collection<Expr> conjuncts) {

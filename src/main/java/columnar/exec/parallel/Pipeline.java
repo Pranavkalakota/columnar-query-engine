@@ -46,8 +46,9 @@ public final class Pipeline {
     }
 
     /** Adds a join, built once and probed by every worker. */
-    public Pipeline join(VectorOperator build, List<String> probeKeys, List<String> buildKeys, int size) {
-        JoinTable table = new JoinTable(build.schema(), buildKeys);
+    public Pipeline join(VectorOperator build, List<String> probeKeys, List<String> buildKeys, int size,
+            boolean left) {
+        JoinTable table = new JoinTable(build.schema(), buildKeys, left);
         preparations.add(() -> {
             try (build) {
                 build.open();

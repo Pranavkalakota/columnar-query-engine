@@ -33,7 +33,7 @@ final class Plans {
             case Plan.Aggregation x -> new Plan.Aggregation(f.apply(x.input()), x.keys(), x.aggregates());
             case Plan.Sort x -> new Plan.Sort(f.apply(x.input()), x.keys());
             case Plan.Limit x -> new Plan.Limit(f.apply(x.input()), x.count());
-            case Plan.Join x -> new Plan.Join(f.apply(x.probe()), f.apply(x.build()), x.probeKeys(), x.buildKeys());
+            case Plan.Join x -> x.over(f.apply(x.probe()), f.apply(x.build()));
         };
     }
 }

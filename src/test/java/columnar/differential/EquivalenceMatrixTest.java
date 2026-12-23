@@ -234,7 +234,7 @@ class EquivalenceMatrixTest {
             case Plan.Aggregation a -> new Plan.Aggregation(onFiles(a.input(), files), a.keys(), a.aggregates());
             case Plan.Sort s -> new Plan.Sort(onFiles(s.input(), files), s.keys());
             case Plan.Limit l -> new Plan.Limit(onFiles(l.input(), files), l.count());
-            case Plan.Join j -> new Plan.Join(onFiles(j.probe(), files), onFiles(j.build(), files), j.probeKeys(), j.buildKeys());
+            case Plan.Join j -> j.over(onFiles(j.probe(), files), onFiles(j.build(), files));
         };
     }
 
@@ -305,6 +305,31 @@ class EquivalenceMatrixTest {
                                         Expr.col("t_v").binary(BinaryOp.MULTIPLY, Expr.col("u_w")), "r")))
                                 .sort(SortKey.desc("c"), SortKey.asc("u_s"))
                                 .limit(3)),
+                new Query("left join keeps misses and NULL keys",
+                        "SELECT t_id, u_id, u_s FROM t LEFT JOIN u ON t_n = u_n WHERE t_k < 25", false,
+                        () -> Plan.scan(t).filter(cmp("t_k", BinaryOp.LESS, Expr.lit(25L)))
+                                .leftJoin(Plan.scan(u), List.of("t_n"), List.of("u_n"))
+                                .select("t_id", "u_id", "u_s")),
+                new Query("left join with a filtered build side",
+                        "SELECT t_id, u_id, u_w FROM t LEFT JOIN u ON t_n = u_n AND u_w > 0.5", false,
+                        () -> Plan.scan(t).leftJoin(Plan.scan(u).filter(cmp("u_w", BinaryOp.GREATER, Expr.lit(0.5))),
+                                List.of("t_n"), List.of("u_n")).select("t_id", "u_id", "u_w")),
+                new Query("rows with no match, filtered above a left join",
+                        "SELECT t_id, t_n FROM t LEFT JOIN u ON t_n = u_n WHERE u_id IS NULL AND t_k < 40", false,
+                        () -> Plan.scan(t).leftJoin(Plan.scan(u), List.of("t_n"), List.of("u_n"))
+                                .filter(and(Expr.col("u_id").isNull(), cmp("t_k", BinaryOp.LESS, Expr.lit(40L))))
+                                .select("t_id", "t_n")),
+                new Query("left join keeping the smaller side",
+                        "SELECT u_id, count(t_id) AS c FROM u LEFT JOIN t ON u_n = t_n GROUP BY u_id", false,
+                        () -> Plan.scan(u).leftJoin(Plan.scan(t), List.of("u_n"), List.of("t_n"))
+                                .aggregate(List.of("u_id"), List.of(Aggregate.count(Expr.col("t_id"), "c")))),
+                new Query("matches counted per group after a left join",
+                        "SELECT t_g, count(u_id) AS m, count(*) AS c, sum(u_w) AS w FROM t LEFT JOIN u ON t_n = u_n"
+                                + " GROUP BY t_g ORDER BY t_g", true,
+                        () -> Plan.scan(t).leftJoin(Plan.scan(u), List.of("t_n"), List.of("u_n"))
+                                .aggregate(List.of("t_g"), List.of(Aggregate.count(Expr.col("u_id"), "m"),
+                                        Aggregate.countStar("c"), Aggregate.sum(Expr.col("u_w"), "w")))
+                                .sort(SortKey.asc("t_g"))),
                 new Query("multi-key sort with a limit across batches",
                         "SELECT t_id, t_d, t_g FROM t ORDER BY t_d DESC, t_g, t_id LIMIT 1500", true,
                         () -> Plan.scan(t, "t_id", "t_d", "t_g")

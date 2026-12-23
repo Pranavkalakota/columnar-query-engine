@@ -58,6 +58,22 @@ abstract class ColumnBuffer {
         }
     }
 
+    /** Appends one NULL entry. */
+    void appendNull() {
+        reserve(size + 1);
+        if (nulls.length < size + 1) {
+            nulls = Arrays.copyOf(nulls, nulls.length * 2);
+        }
+        nulls[size] = true;
+        anyNull = true;
+        padNull(size);
+        size++;
+    }
+
+    /** Gives a NULL entry whatever value the layout needs. */
+    void padNull(int at) {
+    }
+
     /** Marks the NULL rows of a gathered batch. */
     protected void markNulls(int[] order, int from, int n, ColumnVector out) {
         for (int r = 0; r < n; r++) {

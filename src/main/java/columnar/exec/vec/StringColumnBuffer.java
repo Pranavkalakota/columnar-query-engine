@@ -31,6 +31,11 @@ final class StringColumnBuffer extends ColumnBuffer {
     }
 
     @Override
+    void padNull(int at) {
+        offsets[at + 1] = offsets[at];
+    }
+
+    @Override
     int compare(int i, int j) {
         return Ordering.compareUtf8(pool, offsets[i], offsets[i + 1], pool, offsets[j], offsets[j + 1]);
     }

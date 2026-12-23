@@ -47,7 +47,8 @@ public final class PlanPrinter {
             case Plan.Limit l when l.input() instanceof Plan.Sort s -> line(out, "TopN " + l.count() + " " + s.keys(),
                     l, List.of(s.input()), catalog, depth);
             case Plan.Limit l -> line(out, "Limit " + l.count(), l, List.of(l.input()), catalog, depth);
-            case Plan.Join j -> line(out, "HashJoin " + j.probeKeys() + " = " + j.buildKeys(), j,
+            case Plan.Join j -> line(out, (j.left() ? "LeftHashJoin " : "HashJoin ") + j.probeKeys() + " = "
+                    + j.buildKeys(), j,
                     List.of(j.probe(), j.build()), catalog, depth);
         }
     }

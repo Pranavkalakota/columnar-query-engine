@@ -67,6 +67,11 @@ public sealed interface Plan {
         return checked(new Join(this, build, probeKeys, buildKeys));
     }
 
+    /** Left equi-join; every row of this side survives. */
+    default Plan leftJoin(Plan build, List<String> probeKeys, List<String> buildKeys) {
+        return checked(new Join(this, build, probeKeys, buildKeys, true));
+    }
+
     private static Plan checked(Plan plan) {
         plan.schema();
         return plan;
@@ -178,7 +183,13 @@ public sealed interface Plan {
         }
     }
 
-    record Join(Plan probe, Plan build, List<String> probeKeys, List<String> buildKeys) implements Plan {
+    /** Left keeps every probe row, padding misses with NULLs. */
+    record Join(Plan probe, Plan build, List<String> probeKeys, List<String> buildKeys, boolean left)
+            implements Plan {
+        public Join(Plan probe, Plan build, List<String> probeKeys, List<String> buildKeys) {
+            this(probe, build, probeKeys, buildKeys, false);
+        }
+
         public Join {
             probeKeys = List.copyOf(probeKeys);
             buildKeys = List.copyOf(buildKeys);
@@ -194,8 +205,15 @@ public sealed interface Plan {
             probeKeys.forEach(left::requireIndexOf);
             buildKeys.forEach(right::requireIndexOf);
             List<Field> fields = new ArrayList<>(left.fields());
-            fields.addAll(right.fields());
+            for (Field f : right.fields()) {
+                fields.add(this.left ? Field.of(f.name(), f.type()) : f);
+            }
             return Schema.of(fields);
+        }
+
+        /** The same join over other inputs. */
+        public Join over(Plan probe, Plan build) {
+            return new Join(probe, build, probeKeys, buildKeys, left);
         }
     }
 }
