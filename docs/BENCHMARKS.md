@@ -1,35 +1,28 @@
 # Benchmarks
 
-Every number here comes from a run of `columnar.bench.Q6Benchmark` on the
-hardware named below. Nothing is estimated, and nothing is quoted without the
-method that produced it.
+Every number below comes from one run of `benchmarks/scripts/run_all.sh` on
+2026-12-23, at commit `9d9ee4e`. Running that script again regenerates every
+table here and every chart in the README. Nothing is estimated.
 
 ## Method
 
-- The table is loaded into memory **once, before timing starts**.
-- 8 warmup runs, discarded, so HotSpot has compiled the hot paths.
-- 15 measured runs; the median is reported, with min and max.
-- The benchmark refuses to print a result if any two engines disagree.
-- Fixed heap (`-Xms4g -Xmx4g -XX:+AlwaysPreTouch`) to keep GC out.
-- Each engine settles the heap before its warmups, for the reason below.
-
-Reproduce with:
+- Apple M4 Pro, 8 performance and 4 efficiency cores, 24 GB, macOS 27.3, on AC power.
+- OpenJDK 21.0.12.1 (Zulu 21.52), `-XX:+AlwaysPreTouch -XX:+UseParallelGC`, fixed heap per run.
+- TPC-H at scale factor 1: 6,001,215 `lineitem` rows. The batch-size sweep alone uses SF0.1.
+- Tables are loaded before timing starts; 5 warmup runs are discarded, then 9 are measured.
+- Each figure is the median; the script's raw output also records min and max.
+- Every benchmark refuses to print when engines, settings or thread counts disagree on the rows.
+- All file numbers are hot cache: the files were read or written just before.
+- One query thread unless a table says otherwise. DuckDB 1.5.6 runs in process, over JDBC.
+- Background apps were idle but open; the run waited for a system update to finish first.
 
 ```
-./benchmarks/scripts/gen_tpch.sh 0.1
-mvn -q test-compile
-java -Xms4g -Xmx4g -XX:+AlwaysPreTouch \
-  -cp target/classes:target/test-classes \
-  columnar.bench.Q6Benchmark data/sf0.1 8 15
-# or columnar.bench.Q1Benchmark data/sf0.1 10 21
-# or columnar.bench.SortBenchmark data/sf0.1 5 11, plus a limit for TopN
-# or columnar.bench.Q3Benchmark data/sf0.1 8 15
-# or columnar.bench.Q12Q14Benchmark data/sf0.1 Q12 8 15 (or Q14)
-# or columnar.bench.OptimizerBenchmark data/sf1 5 9, with -Xms12g -Xmx12g
-# or columnar.bench.ParquetBenchmark data/sf1/lineitem.parquet 5 9, with -Xms8g -Xmx8g
-# or columnar.bench.ScalingBenchmark data/sf1 parquet 5 9, with -Xms8g -Xmx8g (memory: 12g)
-#    and the test classpath from mvn dependency:build-classpath, for DuckDB
+./benchmarks/scripts/gen_tpch.sh 0.1 1   # once; run_all.sh also does it
+./benchmarks/scripts/run_all.sh          # about 20 minutes
+./benchmarks/scripts/run_all.sh --quick  # SF0.1 and two runs, to test the script
 ```
+
+Raw output lands in `benchmarks/results/`, charts and flame graphs in `docs/img/`.
 
 ## The harness settles between engines, and it mattered
 
@@ -51,232 +44,142 @@ vectorized engine, timed last, benefited from a heap the row engines had
 already warmed. The honest figure is the one here. A number that moves when
 the harness is fixed was never the engine's number.
 
-## Benchmarks run through the plan builder
+## E1: three engines, one thread, SF1
 
-Since 2026-12-04 every benchmark builds its query once as a logical plan and
-runs it through the `Engine`, rather than wiring operators by hand per
-engine. Q6's plan scans four named columns, so it now also passes through a
-column pick on every engine.
+`EngineBenchmark` binds each query from SQL and runs the same optimized plan on
+every engine, from tables in memory.
 
-Re-measured after the change, every quoted ratio held: Q6 12.41x and 13.63x,
-Q1 3.10x and 3.14x, Q3 2.63x and 2.73x, the sort 1.61x, each at or above the
-figure quoted below. Q6's revenue and the sort's order checksum came out bit
-for bit the same as before. Absolute times ran about 5% slower on every
-engine alike, which points at the machine on that day rather than at the
-plan path, so the tables below keep their original measurements.
+| Query | `ROW_BOXED` | `ROW_TUNED` | `VECTOR` | vs tuned | vs boxed |
+|---|---:|---:|---:|---:|---:|
+| Q1 | 1,517.4 ms | 1,190.2 ms | 301.4 ms | **3.95x** | 5.04x |
+| Q3 | 1,067.1 ms | 292.8 ms | 79.9 ms | **3.67x** | 13.4x |
+| Q6 | 854.4 ms | 298.5 ms | 21.9 ms | **13.7x** | 39.1x |
+| Q12 | 1,145.9 ms | 386.5 ms | 102.0 ms | **3.79x** | 11.2x |
+| Q14 | 868.7 ms | 221.6 ms | 26.7 ms | **8.29x** | 32.5x |
+| Sort, all of `lineitem` | 7,767.3 ms | 7,405.0 ms | 3,912.7 ms | **1.89x** | 1.99x |
+| Same sort, `LIMIT 10` | 704.7 ms | 65.6 ms | 10.4 ms | **6.29x** | 67.6x |
 
-## TPC-H Q6, scale factor 0.1
+![Speedup of VECTOR over each row engine](img/e1-engines.png)
 
-600,572 lineitem rows held in memory, single thread, hot cache.
-Apple M4 Pro, 12 cores, 24 GB; OpenJDK 21.0.12.1.
-8 warmups discarded, 15 measured runs, all three engines in one process.
+- The PRD's goal was 3x over `ROW_TUNED` on Q1 and Q6; both clear it, Q1 by the smallest margin.
+- It called 10x over `ROW_BOXED` plausible: Q6 reaches 39x, but Q1 only 5.0x, for the reasons below.
+- The sort gains least: it is mostly moving and comparing data, which batching does not remove.
+- The row engines' sort times vary from 6.3 s to 8.6 s run to run; the vector sort's vary by 8%.
 
-| Engine | median | min | max |
-|---|---:|---:|---:|
-| `ROW_BOXED` | 98.34 ms | 96.53 | 135.43 |
-| `ROW_TUNED` | 25.71 ms | 25.03 | 26.62 |
-| `VECTOR` | 2.08 ms | 1.79 | 2.21 |
+## Why Q1 gains 3.95x where Q6 gains 13.7x
 
-**`VECTOR` is 12.4x faster than `ROW_TUNED`, and 47.4x faster than
-`ROW_BOXED`.** Four settled runs gave 12.38x, 12.42x, 12.84x and 12.98x; the
-lowest is the one to quote.
-
-All three engines return exactly 11,803,420.2534 — the same `double`, bit for
-bit, because the vectorized sum folds in the same order the row engine does.
-The benchmark refuses to print a result when they disagree, and `TpchQ6Test`
-checks the same query against DuckDB.
-
-## TPC-H Q6, scale factor 1
-
-6,001,215 lineitem rows, same machine and harness, run with the PRD's flags
-(`-Xms8g -Xmx8g -XX:+AlwaysPreTouch -XX:+UseParallelGC`) on 2026-12-05.
-The run with the lowest ratio of four:
-
-| Engine | median | min | max |
-|---|---:|---:|---:|
-| `ROW_BOXED` | 973.89 ms | 938.01 | 1247.18 |
-| `ROW_TUNED` | 274.90 ms | 271.80 | 279.28 |
-| `VECTOR` | 24.23 ms | 22.83 | 29.00 |
-
-**`VECTOR` is 11.3x faster than `ROW_TUNED` at SF1, and 40.2x faster than
-`ROW_BOXED`.** Four runs gave 11.34x, 11.94x, 12.43x and 12.60x. Two SF0.1
-runs with the same flags gave 12.22x and 13.76x, so the speedup holds at ten
-times the data, a little lower. All engines return 123,141,078.228 and
-`TpchScaleCheck` matches it against DuckDB.
-
-`ROW_TUNED` took 10.2x as long for 10x the rows, `VECTOR` about 11x. A likely
-reason: the first filter reads all of `l_shipdate`, 24 MB at SF1 against
-2.4 MB at SF0.1, so less of it stays in cache between runs. That is a guess
-from the numbers, not a profile.
-
-## TPC-H Q1, scale factor 0.1
-
-Q1 exactly as the specification writes it: every column, including
-`sum(l_extendedprice * (1 - l_discount) * (1 + l_tax))`, grouped on
-`l_returnflag` and `l_linestatus`, with its `ORDER BY`. 10 warmups, 21
-measured runs.
-
-| Engine | median | min | max |
-|---|---:|---:|---:|
-| `ROW_BOXED` | 148.20 ms | 146.31 | 166.47 |
-| `ROW_TUNED` | 87.57 ms | 87.12 | 89.66 |
-| `VECTOR` | 29.35 ms | 28.61 | 29.68 |
-
-**`VECTOR` is 2.9x faster than `ROW_TUNED`, and 5.0x faster than `ROW_BOXED`.**
-Four runs of the full query gave 2.96x to 3.10x; seven earlier runs without
-the final sort gave 2.92x to 3.19x. The sort adds nothing measurable, since
-Q1 produces four rows. 2.92x is the lowest of all eleven, so 2.9x is the
-figure to quote. All three engines produce identical output, in order.
-
-## TPC-H Q3, scale factor 0.1
-
-Two hash joins: 3,111 `BUILDING` customers are built and probed by 72,678
-early orders, giving 15,224 rows; those are built and probed by 324,322 late
-line items, of which 3,321 match. Then a `GROUP BY` into 1,216 groups, an
-`ORDER BY` on revenue, and `LIMIT 10`. Revenue is moved to the end of the
-select list, where grouping puts it; otherwise this is Q3 as written.
-8 warmups, 15 measured runs.
-
-| Engine | median | min | max |
-|---|---:|---:|---:|
-| `ROW_BOXED` | 120.04 ms | 117.50 | 134.29 |
-| `ROW_TUNED` | 29.91 ms | 29.10 | 30.92 |
-| `VECTOR` | 11.49 ms | 11.03 | 11.90 |
-
-**`VECTOR` is 2.6x faster than `ROW_TUNED`, and about 10x faster than
-`ROW_BOXED`.** Three runs gave 2.60x, 2.68x and 2.76x. All three engines return
-the same ten rows, and `TpchQ3Test` checks them, and every group behind the
-limit, against DuckDB.
-
-**The first measurement said 6.5x, and was wrong.** The row join copied all
-sixteen columns of every probe row, boxed, before checking its key, so it paid
-to copy 324,322 line items in order to use 3,321 of them. A row-at-a-time join
-has no reason to do that. Once it read the key first and copied only on a
-match, `ROW_TUNED` fell from about 76 ms to about 30 ms and the speedup fell
-with it. Same lesson as the harness bug: a baseline that loses through
-carelessness turns the speedup into a measurement of the carelessness.
-
-**Why 2.6x and not more.** Q3's cost is the lineitem probe: 324,322 rows each
-need a hash lookup, in both engines, and batching cannot vectorize a hash
-probe. It sits with Q1, which is dominated by hashing in the same way, rather
-than with Q6, which is not.
-
-## Why Q1 gains 2.9x where Q6 gains 12.4x
-
-This is the most useful number in the file, because it shows where
-vectorization stops helping.
-
-**Selectivity.** Q6 keeps 11,618 of 600,572 rows, 1.9%. Q1 keeps 591,856, or
-98.5% — both measured, not estimated. Q6's kernel chain throws away almost
-everything on the first comparison, so the aggregate runs over a short
-selection vector. Q1's filter does nothing useful, and every surviving row
+**Selectivity.** Q6 keeps 114,160 of 6,001,215 rows, 1.9%; Q1 keeps
+5,916,591, 98.6%, both counted at SF1. Q6's kernel chain discards almost every
+row on the first comparison. Q1's filter discards almost nothing, so every row
 reaches the aggregate.
 
-**Grouping is per-row in both engines.** Each of Q1's 591,856 surviving rows
-needs its group looked up in a hash table. Batching does not remove that probe;
-it only makes the work around it cheaper. The vectorized engine still wins,
-because the key compare reads bytes instead of boxed objects and the aggregates
-fold over primitive arrays, but it cannot vectorize the probe itself.
+**Grouping is per row in both engines.** The JFR profile (E9) shows where Q1's
+vector time goes: 43.5% folding the eight aggregates into per-group arrays,
+and 48% finding each row's group, of which 33.8% is the byte comparison of the
+two string keys. Batching makes the loop around that probe cheaper; it does not
+remove the probe.
 
-**Q1 does more real arithmetic.** Eight aggregates, two of them over
-multi-operand expressions, are work both engines must do.
+**The row engine's own overhead is in the profile too.** 34.1% of
+`ROW_TUNED`'s Q1 time is `IdentityHashMap.get`: the interpreter looks up each
+column binding and each node's type in a map on every row. A row engine that
+resolved those once per plan would be faster, so part of the 3.95x is a
+weakness of this baseline, not a strength of batching. That is the fairest
+reading of the figure, and the flame graphs show it directly:
 
-So 12.4x is what vectorization buys on a selective scan-and-aggregate, and 2.9x
-is what it buys when the filter passes nearly everything and the query is
-dominated by hashing. Quoting the first figure alone would describe the
-friendlier half of the engine.
+![Q1 on ROW_TUNED](img/e9-q1-row-tuned.svg)
 
-## TPC-H Q12 and Q14, scale factor 0.1
+![Q1 on VECTOR](img/e9-q1-vector.svg)
 
-Both run as TPC-H writes them, except that Q12's `x = a OR x = b` is planned
-as `x IN (a, b)`, which is equal under three-valued logic. 8 warmups, 15
-measured runs, three rounds each on 2026-12-11. The round with the lowest
-ratio:
+## E2: batch size, SF0.1
 
-| Query | `ROW_BOXED` | `ROW_TUNED` | `VECTOR` |
+`BatchSizeBenchmark` runs the vector engine at each batch size, from a copy of
+the tables cut to that size. 3 warmups and 5 measured runs.
+
+| Rows per batch | 1 | 16 | 64 | 256 | 1,024 | 4,096 | 16,384 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Q1 | 77.2 ms | 34.6 | 37.6 | 31.4 | 30.1 | 30.1 | 30.2 |
+| Q6 | 68.1 ms | 13.4 | 5.3 | 2.9 | 2.9 | 2.4 | 2.3 |
+| Q3 | 92.3 ms | 24.6 | 14.3 | 9.5 | 8.9 | 7.8 | 7.7 |
+
+![Run time against batch size](img/e2-batch-size.png)
+
+- One-row batches cost 30x on Q6, 12x on Q3 and 2.6x on Q1, whose per-row hashing dominates anyway.
+- The curve flattens by 256 rows: call overhead is amortized there.
+- No cache penalty appears up to 16,384 rows; at 1,024, Q6 and Q3 take 16-25% longer than there.
+- The PRD expected a sweet spot near 1,024. This run does not show one, so the default of 1,024 is a safe choice, not a measured optimum.
+
+## E3: reading 2 of 16 columns, SF1
+
+`ProjectionBenchmark` sums `l_quantity` and `l_extendedprice` from a file, once
+reading only those two columns and once reading all 16, as a row store would.
+
+| File | 2 columns | all 16 | time saved | bytes saved |
+|---|---:|---:|---:|---:|
+| colfile | 23.7 ms, 54.0 MB | 404.0 ms, 398.1 MB | **17.0x** | 7.4x |
+| Parquet | 62.9 ms, 39.1 MB | 670.5 ms, 208.4 MB | **10.7x** | 5.3x |
+
+Reading the first k columns of the schema:
+
+| Columns | 1 | 2 | 4 | 8 | 16 |
+|---|---:|---:|---:|---:|---:|
+| colfile | 20.4 ms, 18.0 MB | 30.0 ms, 66.0 MB | 45.5 ms, 87.7 MB | 78.0 ms, 153.7 MB | 411.6 ms, 398.1 MB |
+| Parquet | 19.3 ms, 9.4 MB | 52.1 ms, 37.5 MB | 93.5 ms, 51.5 MB | 177.4 ms, 96.6 MB | 661.3 ms, 208.4 MB |
+
+- Bytes read grow with the columns requested, as the PRD's goal asks.
+- They are not proportional to the count: the last eight columns, with all five strings, are 61% of the colfile.
+- Time grows faster than bytes past 8 columns, because strings cost more to decode than numbers.
+
+## E4: encodings, SF1
+
+`EncodingBenchmark` writes `lineitem` four times: every chunk PLAIN, dictionary
+wherever it applies, RLE wherever it applies, and the default, which keeps each
+chunk's smallest encoding. Scan time reads and decodes one column from all 46
+row groups. 3 warmups, 5 measured runs.
+
+| Column | PLAIN | dictionary | RLE | default picks |
+|---|---:|---:|---:|---|
+| l_orderkey | 48.0 MB, 8.6 ms | 24.0 MB, 7.7 ms | 18.0 MB, 17.4 ms | RLE |
+| l_partkey | 48.0 MB, 8.4 ms | does not apply | does not apply | PLAIN |
+| l_suppkey | 48.0 MB, 9.2 ms | 15.7 MB, 5.6 ms | does not apply | dictionary |
+| l_linenumber | 48.0 MB, 9.3 ms | 6.0 MB, 5.2 ms | does not apply | dictionary |
+| l_quantity | 48.0 MB, 9.4 ms | 6.0 MB, 5.3 ms | does not apply | dictionary |
+| l_extendedprice | 48.0 MB, 9.2 ms | does not apply | does not apply | PLAIN |
+| l_discount | 48.0 MB, 9.1 ms | 6.0 MB, 5.5 ms | does not apply | dictionary |
+| l_tax | 48.0 MB, 9.3 ms | 6.0 MB, 5.5 ms | does not apply | dictionary |
+| l_returnflag | 30.0 MB, 7.0 ms | 6.0 MB, 20.6 ms | 18.9 MB, 37.6 ms | dictionary |
+| l_linestatus | 30.0 MB, 6.8 ms | 6.0 MB, 19.7 ms | 7.4 MB, 27.9 ms | dictionary |
+| l_shipdate | 24.0 MB, 4.9 ms | 12.5 MB, 6.2 ms | does not apply | dictionary |
+| l_commitdate | 24.0 MB, 5.2 ms | 12.5 MB, 6.0 ms | does not apply | dictionary |
+| l_receiptdate | 24.0 MB, 5.2 ms | 12.5 MB, 6.0 ms | does not apply | dictionary |
+| l_shipinstruct | 96.0 MB, 18.0 ms | 6.0 MB, 36.0 ms | does not apply | dictionary |
+| l_shipmode | 49.7 MB, 10.2 ms | 6.0 MB, 29.7 ms | does not apply | dictionary |
+| l_comment | 183.0 MB, 33.3 ms | does not apply | does not apply | PLAIN |
+| **file** | **844.9 MB** | **404.2 MB** | **781.2 MB** | **398.2 MB** |
+
+- The default file is 2.1x smaller than all-PLAIN, and written in 2.1 s.
+- Dictionary 8-byte numbers decode 1.6x to 1.8x faster than PLAIN: one byte per row instead of eight.
+- Dictionary dates decode 1.2x slower: more than 256 distinct values per group need two-byte codes.
+- Dictionary strings decode 2.0x to 3.0x slower than PLAIN, though up to 16x smaller.
+- The cause is in the decoder: it copies the string into every row it appears in, as E8 found for Parquet.
+- RLE shrinks the sorted `l_orderkey` 2.7x but decodes 2x slower, since runs are about four rows long.
+- The writer picks by size alone; a scan-heavy table would sometimes be faster with PLAIN strings.
+
+## E5: zone maps, sorted and unsorted, SF1
+
+`ZoneMapBenchmark` writes `lineitem` as generated and again sorted by
+`l_shipdate`, both in 46 row groups of 131,072 rows, then runs each query with
+zone maps off and on.
+
+| Query | as generated | sorted, maps off | sorted, maps on |
 |---|---:|---:|---:|
-| Q12 | 145.57 ms | 32.45 ms | 4.41 ms |
-| Q14 | 100.75 ms | 16.32 ms | 2.09 ms |
+| Q6, one year | 44.9 ms, 46 of 46 groups | 35.8 ms, 46 of 46 | **12.8 ms, 8 of 46** |
+| One month of ship dates | 25.0 ms, 46 of 46 | 16.0 ms, 46 of 46 | **1.1 ms, 2 of 46** |
+| `l_quantity < 2` | 7.1 ms, 46 of 46 | 7.1 ms, 46 of 46 | 7.1 ms, 46 of 46 |
 
-**`VECTOR` is 7.4x faster than `ROW_TUNED` on Q12 and 7.8x on Q14.** Rounds
-gave 7.36x to 7.41x on Q12 and 7.82x to 8.53x on Q14. All engines return the
-same rows: 647 and 945 `MAIL` lines, 620 and 943 `SHIP` lines, and a promo
-share of 16.28%.
-
-**Why they land between Q3 and Q6.** Both filter `lineitem` hard before the
-join. Q14 keeps one month of ship dates, 1.3% of rows; Q12 keeps a year of receipt
-dates, two ship modes and two date orderings, 0.5% of rows. The kernels discard
-those rows a batch at a time, as in Q6, and the join that follows is small.
-Q3's lineitem filter keeps over half the rows, so its time goes to hashing.
-
-## A full sort of lineitem, scale factor 0.1
-
-All 600,572 rows and all 16 columns, ordered by `l_shipdate`,
-`l_extendedprice DESC`, then the primary key so the order is total. This is
-not a TPC-H query; it exists to measure the sort operator on a large input.
-5 warmups, 11 measured runs. The engines are checked to agree by an
-order-sensitive checksum over every output row.
-
-| Engine | median | min | max |
-|---|---:|---:|---:|
-| `ROW_BOXED` | 452.74 ms | 411.58 | 481.25 |
-| `ROW_TUNED` | 384.29 ms | 376.56 | 499.89 |
-| `VECTOR` | 232.49 ms | 229.34 | 238.39 |
-
-**`VECTOR` is 1.6x faster than `ROW_TUNED`, and 1.9x faster than
-`ROW_BOXED`.** Three runs gave 1.60x, 1.64x and 1.65x.
-
-**The first version managed 1.12x**, and the reason is worth recording.
-Timing its three phases separately showed the copy-in at about 44 ms, the
-sort at about 122 ms, and the gather — writing the sorted rows back out — at
-about 180 ms, more than the sort itself. The gather was making one virtual
-call per value: 16 columns times 600,572 rows is 9.6 million calls, each
-re-checking bounds. That is row-at-a-time code inside the vectorized engine.
-Replacing it with one bulk gather per column per batch, writing straight into
-the primitive array, took the gather to about 69 ms. Output did not change;
-the checksum is identical before and after.
-
-**Why a sort gains far less than a filter.** A sort's work is mostly moving
-data and comparing it, and both engines do the same O(n log n) comparisons.
-Every one of the 600,572 rows survives, so there is no selectivity to exploit,
-and five of the sixteen columns are strings that must be copied twice.
-
-**What is left on the table.** The comparison phase, about 122 ms, is now the
-largest. Each comparison calls through the column buffers, and with keys of
-three different types that call cannot be inlined. The known fix is to
-encode the sort keys into fixed-width normalized keys and compare those as
-plain integers or bytes, which is what DuckDB does. It has not been done here.
-
-## TopN: the same sort with LIMIT 10, scale factor 0.1
-
-The query from the previous section with `LIMIT 10` added, which the planner
-runs as TopN. Same flags, 5 warmups, 11 measured runs, run on 2026-12-10
-alternating with the full sort. The round with the lowest ratio:
-
-| Engine | median | min | max |
-|---|---:|---:|---:|
-| `ROW_BOXED` | 98.50 ms | 77.78 | 131.36 |
-| `ROW_TUNED` | 5.78 ms | 5.29 | 5.84 |
-| `VECTOR` | 0.95 ms | 0.88 | 1.46 |
-
-**`VECTOR` is 6.1x faster than `ROW_TUNED`.** Three rounds gave 6.08x, 6.34x
-and 6.60x. Against the vector engine's own full sort in the same rounds,
-244.24 to 270.89 ms, TopN is **265x to 291x faster**. The prediction was 20x.
-
-**Why so much more than predicted.** The full sort copies all 16 columns of
-600,572 rows and makes about 11 million comparisons. TopN reads one column.
-Once the heap holds ten early ship dates, almost no row beats the worst of
-them, so each batch costs one comparison loop over `l_shipdate` and nothing is
-copied. That is about 1.5 ns per row.
-
-**Why the boxed engine barely gains.** `ROW_BOXED` boxes all 16 columns of
-every row before TopN sees it, and that scan cost is most of its 98 ms. The
-tuned engine reads only the key through a primitive getter, so a losing row
-costs it about 10 ns.
-
-This is the friendliest case for TopN: a small limit and a first key with
-many distinct values. With a limit near the row count, TopN does the work of a
-full sort.
+- On the generated order zone maps skip nothing: every group's date range covers the query's.
+- Sorted, Q6 reads 8 of 46 groups and runs 3.5x faster; a month reads 2 and runs 23x faster.
+- A filter on a column the data is not sorted by gets nothing from sorting.
+- The sorted file reads fewer bytes even with maps off, 60.1 MB against 72.5 MB for Q6, since sorted dates compress better.
 
 ## Scale check at SF1: correctness and memory, not speed
 
