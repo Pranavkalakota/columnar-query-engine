@@ -1066,5 +1066,40 @@ workers are still waited for, and the interrupt is passed on.
 on both sides of a join, under every parallel operator at 2, 3, 8 and 32
 threads. It checks that the same exception comes out, that no read is still in
 flight, and that the engine then runs the same query correctly.
-`ParallelRepeatTest` runs eight queries 100 times at each of 1, 2, 3, 8 and 32
+`ParallelRepeatTest` runs nine queries 100 times at each of 1, 2, 3, 8 and 32
 threads, from memory and from Parquet, against one thread's exact order.
+
+## A LEFT JOIN pads misses from one all-NULL build row
+
+- **Only the probe side is kept.** Every probe row is looked up once, so a miss
+  is known the moment its chain comes back empty, and the join emits the row
+  with NULLs for the build columns. Keeping the build side instead would need a
+  matched flag per build row and a final pass after every probe, which in
+  parallel means a barrier across workers.
+- **The NULLs come from a real row.** A padded `JoinTable` appends one entry
+  whose every column is NULL, and a miss gathers that row like any match. The
+  gather loops stay the same, and inner joins keep a table with no NULL row,
+  so they never pay for the null checks.
+- **A probe row with a NULL key is a miss, not a dropped row**, which is the
+  one place the left join's loop differs from the inner one's.
+- **The optimizer treats the padded side as untouchable.** `buildside` never
+  swaps a left join, since swapping would keep the wrong table's rows.
+  `pushdown` still moves a `WHERE` conjunct on the kept side below the join,
+  but one on the padded side stays above it: `WHERE u_id IS NULL` keeps the
+  misses above the join, and would keep nothing if it filtered `u` first.
+- **The binder keeps an `ON` clause with its join.** For an inner join, `ON` and
+  `WHERE` mean the same thing, so both feed one pool of conjuncts. For a left
+  join they differ: a conjunct on the joined table's own columns filters that
+  table before the join, so its rows become misses instead of vanishing. A
+  column-equals-column conjunct between the joined table and earlier ones
+  becomes a key. Anything else, such as a test on the kept table alone, would
+  need a residual condition evaluated per match, so the binder refuses it with
+  the conjunct's position.
+- **Inner joins never reorder across a left join.** Tables before a left join
+  are joined first, in whatever order the equalities allow; the left join then
+  takes all of them as its probe side.
+- **Every test was checked by breaking it.** Removing the pushdown guard, the
+  `buildside` guard or the padding each failed between 160 and 288 cells of the
+  equivalence matrix. The `buildside` guard failed nothing at first, because
+  every test query already built its smaller table; a query keeping the
+  smaller table was added so that it does.
