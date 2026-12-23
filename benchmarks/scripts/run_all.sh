@@ -17,7 +17,7 @@ if [ "${1:-}" = "--quick" ]; then
   SF=0.1; WARM=1; RUNS=2; PROFILE_SECONDS=3; OUT=benchmarks/results-quick; IMG=$OUT/img
 fi
 DATA="data/sf$SF"
-FLAGS=(-XX:+AlwaysPreTouch -XX:+UseParallelGC)
+FLAGS=(-XX:+AlwaysPreTouch -XX:+UseParallelGC --add-modules jdk.incubator.vector)
 mkdir -p "$OUT" "$IMG"
 
 for sf in 0.1 "$SF"; do
@@ -63,12 +63,16 @@ run e8-parquet 8 ParquetBenchmark "$DATA/lineitem.parquet" "$WARM" "$RUNS"
 run optimizer 12 OptimizerBenchmark "$DATA" "$WARM" "$RUNS"
 run left-join 12 LeftJoinBenchmark "$DATA" "$WARM" "$RUNS"
 run decimal 12 DecimalBenchmark "$DATA" "$WARM" "$RUNS"
+run simd 12 SimdBenchmark "$DATA" "$WARM" "$RUNS"
+FLAGS+=(-Dcolumnar.scalar=true)
+run simd-off 12 SimdBenchmark "$DATA" "$WARM" "$RUNS"
+FLAGS=(-XX:+AlwaysPreTouch -XX:+UseParallelGC --add-modules jdk.incubator.vector)
 
 # Peak heap: no thread-local buffers and a small young generation.
-FLAGS=(-Xmn64m -XX:-UseTLAB -XX:+UseParallelGC)
+FLAGS=(-Xmn64m -XX:-UseTLAB -XX:+UseParallelGC --add-modules jdk.incubator.vector)
 run e6-heap-memory 12 ScalingBenchmark "$DATA" memory 1 1
 run e6-heap-parquet 8 ScalingBenchmark "$DATA" parquet 1 1
-FLAGS=(-XX:+AlwaysPreTouch -XX:+UseParallelGC)
+FLAGS=(-XX:+AlwaysPreTouch -XX:+UseParallelGC --add-modules jdk.incubator.vector)
 
 for engine in ROW_TUNED VECTOR; do
   name="e9-q1-$(echo $engine | tr 'A-Z_' 'a-z-')"
