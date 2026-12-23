@@ -4,6 +4,7 @@ import columnar.expr.BinaryOp;
 import columnar.expr.Expr;
 import columnar.expr.UnaryOp;
 import columnar.types.DataType;
+import columnar.types.Decimals;
 import columnar.types.Schema;
 import columnar.vector.DoubleVector;
 import columnar.vector.VectorBatch;
@@ -38,6 +39,9 @@ public final class DoubleCompiler {
                 throw new UnsupportedOperationException("a NULL literal has no kernel");
             }
             return new Constant(((Number) literal.value()).doubleValue());
+        }
+        if (expr.type(schema) == DataType.DECIMAL) {
+            return new FromDecimal(LongCompiler.compile(expr, schema), Decimals.power(expr.scale(schema)));
         }
         if (expr instanceof Expr.ColumnRef ref) {
             int index = schema.requireIndexOf(ref.name());
@@ -128,6 +132,30 @@ public final class DoubleCompiler {
             boolean all = input.evaluate(batch, sel, n, out, valid);
             for (int i = 0; i < n; i++) {
                 out[i] = -out[i];
+            }
+            return all;
+        }
+    }
+
+    /** Exact DECIMAL arithmetic, then one division into a double. */
+    private static final class FromDecimal implements DoubleKernel {
+        private final LongKernel input;
+        private final double unit;
+        private long[] scratch = new long[0];
+
+        FromDecimal(LongKernel input, long unit) {
+            this.input = input;
+            this.unit = unit;
+        }
+
+        @Override
+        public boolean evaluate(VectorBatch batch, int[] sel, int n, double[] out, boolean[] valid) {
+            if (scratch.length < n) {
+                scratch = new long[n];
+            }
+            boolean all = input.evaluate(batch, sel, n, scratch, valid);
+            for (int i = 0; i < n; i++) {
+                out[i] = scratch[i] / unit;
             }
             return all;
         }

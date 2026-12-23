@@ -4,11 +4,14 @@ import columnar.expr.Expr;
 import columnar.expr.RowEvaluator;
 import columnar.expr.vec.DoubleCompiler;
 import columnar.expr.vec.DoubleKernel;
+import columnar.expr.vec.LongCompiler;
+import columnar.expr.vec.LongKernel;
 import columnar.types.DataType;
 import columnar.types.Field;
 import columnar.types.Schema;
 import columnar.vector.ColumnVector;
 import columnar.vector.DoubleVector;
+import columnar.vector.LongVector;
 import columnar.vector.VectorBatch;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,7 +24,9 @@ public final class VectorProject implements VectorOperator {
     private final Schema schema;
     private final int[] passThrough;
     private final DoubleKernel[] kernels;
+    private final LongKernel[] decimals;
     private final RowColumns[] fallbacks;
+    private long[] longs = new long[0];
     private double[] values = new double[0];
     private boolean[] valid = new boolean[0];
 
@@ -35,6 +40,7 @@ public final class VectorProject implements VectorOperator {
         Schema input = child.schema();
         this.passThrough = new int[expressions.size()];
         this.kernels = new DoubleKernel[expressions.size()];
+        this.decimals = new LongKernel[expressions.size()];
         this.fallbacks = new RowColumns[expressions.size()];
         List<Field> fields = new ArrayList<>();
         for (int i = 0; i < expressions.size(); i++) {
@@ -44,7 +50,8 @@ public final class VectorProject implements VectorOperator {
             } else {
                 passThrough[i] = -1;
                 kernels[i] = doubleKernel(expr, input);
-                if (kernels[i] == null) {
+                decimals[i] = decimalKernel(expr, input);
+                if (kernels[i] == null && decimals[i] == null) {
                     fallbacks[i] = new RowColumns(new RowEvaluator(expr, input));
                 }
             }
@@ -75,7 +82,8 @@ public final class VectorProject implements VectorOperator {
         ColumnVector[] columns = new ColumnVector[passThrough.length];
         for (int i = 0; i < columns.length; i++) {
             columns[i] = passThrough[i] >= 0 ? batch.column(passThrough[i])
-                    : kernels[i] != null ? compute(kernels[i], batch, rows, sel, n) : fallbacks[i].compute(batch);
+                    : kernels[i] != null ? compute(kernels[i], batch, rows, sel, n)
+                    : decimals[i] != null ? compute(decimals[i], batch, rows, sel, n) : fallbacks[i].compute(batch);
         }
         VectorBatch out = VectorBatch.wrap(schema, columns, rows);
         if (sel != null) {
@@ -94,6 +102,35 @@ public final class VectorProject implements VectorOperator {
         } catch (UnsupportedOperationException noKernel) {
             return null;
         }
+    }
+
+    private static LongKernel decimalKernel(Expr expr, Schema input) {
+        if (expr.type(input) != DataType.DECIMAL) {
+            return null;
+        }
+        try {
+            return LongCompiler.compile(expr, input);
+        } catch (UnsupportedOperationException noKernel) {
+            return null;
+        }
+    }
+
+    private LongVector compute(LongKernel kernel, VectorBatch batch, int rows, int[] sel, int n) {
+        if (longs.length < n) {
+            longs = new long[n];
+            valid = new boolean[Math.max(n, valid.length)];
+        }
+        boolean all = kernel.evaluate(batch, sel, n, longs, valid);
+        LongVector out = new LongVector(rows);
+        long[] target = out.values();
+        for (int i = 0; i < n; i++) {
+            int row = sel == null ? i : sel[i];
+            target[row] = longs[i];
+            if (!all && !valid[i]) {
+                out.setNull(row);
+            }
+        }
+        return out;
     }
 
     /** Writes values back to their rows, keeping the selection. */
