@@ -44,6 +44,9 @@ final class LongRange implements BatchPredicate {
         LongVector column = (LongVector) batch.column(index);
         long[] v = column.values();
         Validity nulls = column.validity();
+        if (Simd.ON && !none) {
+            return SimdCompare.longRange(v, lo, width, outside, nulls, n, out);
+        }
         boolean check = nulls.mayHaveNulls();
         int k = 0;
         for (int i = 0; i < n && !none; i++) {

@@ -246,6 +246,9 @@ public final class PredicateCompiler {
             IntVector column = (IntVector) batch.column(index);
             int[] values = column.values();
             Validity nulls = column.validity();
+            if (Simd.ON) {
+                return SimdCompare.ints(values, op, constant, nulls, n, out);
+            }
             return switch (op) {
                 case LESS -> IntCompare.lt(values, constant, nulls, n, out);
                 case LESS_OR_EQUAL -> IntCompare.le(values, constant, nulls, n, out);
