@@ -1143,3 +1143,32 @@ threads, from memory and from Parquet, against one thread's exact order.
   each failed between 1 and 29 tests. The zone-map mutation failed nothing
   until a test column rose with the row id, since random values gave every row
   group the whole range.
+
+## SIMD filters compare a vector of rows, then look up which ones passed
+
+- **Only the first filter of a batch uses SIMD.** It reads its column densely,
+  row 0 to n. Every later conjunct reads through the selection the first one
+  left, which is a gather, and NEON has no gather instruction, so those stay
+  scalar. On this machine's 128-bit NEON registers that is 4 lanes for `INT32`
+  and `DATE`, and 2 for `DOUBLE`, `INT64` and `DECIMAL`.
+- **The mask becomes row numbers without a branch per row.** A compare gives a
+  lane mask; a 16-entry table maps each 4 bits of it to the offsets of the set
+  bits. The kernel writes all four candidate rows and advances by the mask's
+  bit count, so the next write covers whatever failed. The scalar loop's
+  `if (v[i] >= c) out[k++] = i` mispredicts whenever the outcome is a coin
+  flip, and a loop over the mask's set bits still branches once per kept row.
+- **Writing past the kept rows is safe by arithmetic.** After i rows at most i
+  are kept, so a write at `k + 3` stays below `i + 4`, which the loop bound
+  keeps within n.
+- **The Vector API is optional at run time.** It is an incubator module, so
+  using it needs `--add-modules jdk.incubator.vector`. The kernels sit in one
+  class that loads only if the module is there; without it, as in `./sql.sh`,
+  the scalar loops run, and that class is never loaded. `-Dcolumnar.scalar=true`
+  turns SIMD off under the same flags, which is how the benchmark compares the
+  two. Tests and benchmarks load the module.
+- **Each SIMD kernel is tested against the scalar loop it replaces**, on 3,000
+  random batches per operator, with NULLs, NaN, `-0.0`, the ends of the int and
+  long ranges, and lengths that leave a tail. Breaking the NULL mask, the NaN
+  rule, a table entry or the tail loop each failed that test. Dropping the
+  2-lane mask failed nothing, because two lanes cannot set a third bit.
+
