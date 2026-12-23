@@ -45,10 +45,10 @@ produces.
 
 ## Types are an enum, and DATE is an int
 
-Every type in v1 is unparameterized, so there is nothing for a record to carry
-and an enum gives exhaustive `switch` for free. Adding `DECIMAL(precision,
-scale)` later would need parameters and force a sealed interface; that is the
-price of not paying the ceremony now.
+Every type is unparameterized, so there is nothing for a record to carry and an
+enum gives exhaustive `switch` for free. `DECIMAL` kept it that way: its one
+parameter, the scale, lives on the `Field`, not the type, and its precision is
+fixed at 18 digits.
 
 DATE is days since 1970-01-01 in an `int`, negative before it, so it shares
 storage with INT32 and date filters compile to the same integer comparison
@@ -792,10 +792,13 @@ every engine at SF0.1 and SF1.
   `'-0.0'::DOUBLE` and runs each division as its own query.
 - Join keys must have the same type on both sides. DuckDB would cast an
   `INTEGER` key to `BIGINT` to join them; this refuses the plan instead.
-- There is no `DECIMAL` type. TPC-H's money columns are cast to `DOUBLE` at
-  generation time so both sides read identical data. Double addition is not
-  associative, so sums depend on evaluation order, which is why comparison uses
-  a relative tolerance rather than equality.
+- TPC-H's money columns are cast to `DOUBLE` at generation time for most
+  tests, so both sides read identical data. Double addition is not
+  associative, so those sums depend on evaluation order, which is why
+  comparison uses a relative tolerance. A `DECIMAL` result is compared exactly.
+- `DECIMAL` is always 18 digits, so a product or sum past 64 bits fails here,
+  where DuckDB widens to 128 bits. `CAST(... AS DECIMAL)` is not parsed, and a
+  decimal literal with an exponent or more than 18 digits is a `DOUBLE`.
 
 ## SQL is parsed by hand, and the binder plans the joins
 
@@ -892,10 +895,10 @@ first runs found three real gaps, all in the binder: `IN` lists with columns,
   double, string, date, boolean) and builds arithmetic, `CASE`, comparisons,
   `BETWEEN`, `IN`, `LIKE`, `IS NULL`, `AND`, `OR` and `NOT` that produce it, so
   almost every query binds and the failures that remain are real.
-- **Double literals are exact in binary** (0.5, 12.75, ...). DuckDB parses
-  `1.1` as a `DECIMAL` and does exact decimal math, so `t_k * 1.1 = 3.3` is true
-  there and false in doubles. That is a known divergence, not something a fuzzer
-  should rediscover every run.
+- **Decimal literals include ones binary cannot hold**, such as `1.1` and
+  `0.07`. Both engines parse them as `DECIMAL` and do exact math, so
+  `t_k * 1.1 = 3.3` is true in both. Parsing them as doubles again fails 77 of
+  1,000 queries.
 - **Division is only by nonzero constants**, and integer multiplication only by
   small ones, so nothing overflows or divides by zero.
 - **Joins always link `t_n = u_n`.** Joining on the strings alone would produce
@@ -968,12 +971,14 @@ spec. Its only dependency is snappy-java.
   and varints at 10 bytes, so a corrupt footer fails instead of recursing or
   looping.
 - **What it reads:** flat `REQUIRED` and `OPTIONAL` columns of `BOOLEAN`,
-  `INT32` (plain, date, and signed or narrow unsigned integers), `INT64`,
-  `FLOAT`, `DOUBLE` and string `BYTE_ARRAY`; PLAIN, dictionary and RLE boolean
+  `INT32` (plain, date, and signed or narrow unsigned integers), `INT64`
+  (plain, or a `DECIMAL` of up to 18 digits), `FLOAT`, `DOUBLE` and string
+  `BYTE_ARRAY`; PLAIN, dictionary and RLE boolean
   encodings, including a fallback from dictionary to PLAIN partway through a
   chunk; data pages v1 and v2; no compression, Snappy or gzip.
 - **Everything else is an error that names it**, as `unsupported: X`: nested
-  or repeated columns, `DECIMAL`, timestamps, unsigned 32- and 64-bit
+  or repeated columns, `DECIMAL` stored as `INT32` or fixed-length bytes,
+  timestamps, unsigned 32- and 64-bit
   integers, ZSTD and other codecs, delta encodings, encrypted footers, and
   chunks stored in another file. A wrong answer is worse than no answer.
 - **Both file formats sit behind one interface**, `RowGroupFile`: schema, row
@@ -1103,3 +1108,38 @@ threads, from memory and from Parquet, against one thread's exact order.
   equivalence matrix. The `buildside` guard failed nothing at first, because
   every test query already built its smaller table; a query keeping the
   smaller table was added so that it does.
+
+## DECIMAL is a scaled long, with the scale on the field
+
+- **The value is an unscaled `long`; the scale sits on the `Field`.** `12.34`
+  in a `DECIMAL(18,2)` column is the long 1234. Storage, gathers, hashing,
+  sorting and group keys treat it exactly as `INT64`, so most of the engine
+  needed one more `case` label and nothing else. The colfile footer keeps the
+  scale in the byte above the NULL flag, and Parquet's `DECIMAL` logical type on
+  `INT64` maps straight onto it.
+- **Types follow DuckDB's.** `+` and `-` keep the larger scale, `*` adds the
+  scales, `/` and anything beside a `DOUBLE` become `DOUBLE`. `SUM`, `MIN` and
+  `MAX` keep the scale; `AVG` is a `DOUBLE`. `0.05` is a `DECIMAL` with scale 2,
+  as it is in DuckDB, rather than a double near 0.05.
+- **One rewrite makes scales meet, so kernels add raw longs.** Before any
+  optimizer rule, the operand with the smaller scale in every sum, comparison,
+  `CASE` and `IN` list is multiplied by an exact `1.00`, with as many zeros as
+  the gap. After that, `x + y` is a long addition and `x > 2.50` compares
+  against the long 250. A literal is rescaled itself, so `l_quantity < 24`
+  stays a column-against-constant filter on the long 2400.
+- **Exact, or an error.** Overflow throws rather than wrapping. Kernels flag
+  overflow with a branch-free OR over the whole batch, and only when the flag
+  is set do they recompute and check the rows that are valid, because a NULL
+  slot can hold any leftover value. A field with more fraction digits than its
+  column's scale fails to load instead of rounding.
+- **Results leave as `BigDecimal`, and tests compare them exactly.** TPC-H Q1,
+  Q3, Q6, Q12, Q14 and Q13's counts, run over dbgen's own `DECIMAL(15,2)`
+  columns, match DuckDB digit for digit on every engine, and at 4 threads. At
+  SF0.1, Q1's `DOUBLE` `sum_charge` changes in its last digits between 1 and 8
+  threads; the `DECIMAL` one is 5256751331.449234 everywhere, DuckDB's answer.
+- **Every test was checked by breaking it.** Dropping the alignment pass, the
+  `AVG` divisor, the result scale, a product's scale, the colfile's zone-map
+  rescaling, Parquet's scale, an overflow flag or the NULL check on overflow
+  each failed between 1 and 29 tests. The zone-map mutation failed nothing
+  until a test column rose with the row id, since random values gave every row
+  group the whole range.

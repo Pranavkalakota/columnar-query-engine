@@ -245,9 +245,9 @@ Output lands in `data/sf<factor>/` and is gitignored. SF0.1 is 133MB and takes
 about 3 seconds; SF1 is roughly 1GB, so it is generated on demand.
 
 Two details that exist to keep later comparisons honest. TPC-H's money columns
-are `DECIMAL(15,2)` and this engine has no DECIMAL type, so they are cast to
-`DOUBLE` at generation time — both the engine and the oracle then read
-byte-identical data, instead of every comparison carrying a representation
+are `DECIMAL(15,2)`, and the generated files cast them to `DOUBLE` — both the
+engine and the oracle then read byte-identical data, instead of every
+comparison carrying a representation
 difference that says nothing about correctness. And real dbgen ends every line
 with a trailing `|`, which the generator reproduces: emitting cleaner files
 would mean the loader never gets tested against the format it actually has
