@@ -31,4 +31,4 @@ echo "==> six TPC-H queries, three engines, each checked against DuckDB"
 java "${HEAP[@]}" -cp "$CP" columnar.tpch.TpchScaleCheck "$DATA"
 
 echo "==> TPC-H Q6 timed on each engine: 8 warmups, 15 runs"
-java "${HEAP[@]}" -XX:+AlwaysPreTouch -cp "$CP" columnar.bench.Q6Benchmark "$DATA" 8 15
+java "${HEAP[@]}" -XX:+AlwaysPreTouch -cp "$CP" columnar.bench.EngineBenchmark "$DATA" 8 15 Q6
