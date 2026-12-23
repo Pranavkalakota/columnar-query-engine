@@ -48,9 +48,9 @@ class ResultTableTest {
     }
 
     @Test
-    @DisplayName("a fractional BigDecimal becomes a double")
-    void fractionalDecimalBecomesDouble() {
-        assertEquals(12.34, ResultTable.normalize(new BigDecimal("12.34")));
+    @DisplayName("a fractional BigDecimal stays exact, so DECIMAL results compare exactly")
+    void fractionalDecimalStaysExact() {
+        assertEquals(new BigDecimal("12.34"), ResultTable.normalize(new BigDecimal("12.34")));
     }
 
     @Test

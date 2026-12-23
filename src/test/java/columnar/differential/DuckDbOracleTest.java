@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -32,7 +33,7 @@ class DuckDbOracleTest {
     void queryIsNormalized() {
         ResultTable t = oracle.query(
                 "SELECT CAST(1 AS INTEGER) AS i, CAST(2.5 AS DECIMAL(5,2)) AS d, 'x' AS s");
-        assertEquals(List.of(1L, 2.5d, "x"), t.rows().get(0));
+        assertEquals(List.of(1L, new BigDecimal("2.50"), "x"), t.rows().get(0));
         assertEquals(List.of("i", "d", "s"), t.columnNames());
     }
 
@@ -67,7 +68,7 @@ class DuckDbOracleTest {
                 .formatted(DuckDbOracle.quote(file)));
         oracle.registerParquet("nums", file);
         assertEquals(4L, oracle.count("nums"));
-        assertEquals(List.of(2L, 3.0d), oracle.query("SELECT * FROM nums WHERE i = 2").rows().get(0));
+        assertEquals(List.of(2L, new BigDecimal("3.0")), oracle.query("SELECT * FROM nums WHERE i = 2").rows().get(0));
     }
 
     @Test

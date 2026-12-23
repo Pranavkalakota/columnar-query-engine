@@ -266,7 +266,7 @@ public final class Parser {
             case INTEGER:
                 return new Ast.Literal(LiteralKind.INTEGER, integer(token), pos);
             case DECIMAL:
-                return new Ast.Literal(LiteralKind.DECIMAL, Double.parseDouble(token.text()), pos);
+                return new Ast.Literal(LiteralKind.DECIMAL, decimal(token.text()), pos);
             case STRING:
                 return new Ast.Literal(LiteralKind.STRING, token.text(), pos);
             case LEFT_PAREN:
@@ -425,5 +425,16 @@ public final class Parser {
 
     private static SqlException error(Token found, String expected) {
         return new SqlException("expected " + expected + ", found " + found, found.line(), found.column());
+    }
+
+    /** Exact unless it has an exponent or too many digits. */
+    private static Number decimal(String text) {
+        if (text.indexOf('e') < 0 && text.indexOf('E') < 0) {
+            java.math.BigDecimal exact = new java.math.BigDecimal(text);
+            if (exact.precision() <= columnar.types.Decimals.MAX_SCALE && exact.scale() <= columnar.types.Decimals.MAX_SCALE) {
+                return exact;
+            }
+        }
+        return Double.parseDouble(text);
     }
 }

@@ -75,7 +75,7 @@ public record ResultTable(List<String> columnNames, List<List<Object>> rows) {
             }
         }
         if (v instanceof BigDecimal d) {
-            // Widen only for a fraction or overflow.
+            // A fraction stays exact; an integer becomes a long.
             if (d.scale() <= 0) {
                 try {
                     return d.longValueExact();
@@ -83,7 +83,7 @@ public record ResultTable(List<String> columnNames, List<List<Object>> rows) {
                     return d.doubleValue();
                 }
             }
-            return d.doubleValue();
+            return d;
         }
         if (v instanceof Float f) {
             return f.doubleValue();

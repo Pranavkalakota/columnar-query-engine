@@ -1,5 +1,6 @@
 package columnar.differential;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -90,7 +91,7 @@ public final class ResultComparator {
         List<Object> k = new ArrayList<>();
         for (int c = 0; c < exact.length; c++) {
             if (exact[c]) {
-                k.add(row.get(c));
+                k.add(row.get(c) instanceof BigDecimal d ? d.stripTrailingZeros() : row.get(c));
             }
         }
         return k;
@@ -108,6 +109,10 @@ public final class ResultComparator {
     boolean valuesEqual(Object a, Object b) {
         if (a == null || b == null) {
             return a == null && b == null;
+        }
+        if (a instanceof BigDecimal || b instanceof BigDecimal) {
+            // A DECIMAL must match exactly, and as a DECIMAL.
+            return a instanceof BigDecimal x && b instanceof BigDecimal y && x.compareTo(y) == 0;
         }
         if (a instanceof Number na && b instanceof Number nb) {
             if (a instanceof Long && b instanceof Long) {

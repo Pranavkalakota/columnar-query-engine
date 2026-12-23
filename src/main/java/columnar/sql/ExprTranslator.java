@@ -7,6 +7,7 @@ import columnar.sql.Ast.Node;
 import columnar.sql.Ast.Pos;
 import columnar.types.DataType;
 import columnar.types.Schema;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -143,7 +144,8 @@ final class ExprTranslator {
     private static Expr.Literal literal(Ast.Literal l, DataType nullType) {
         return switch (l.kind()) {
             case INTEGER -> Expr.lit((Long) l.value());
-            case DECIMAL -> Expr.lit((Double) l.value());
+            case DECIMAL -> l.value() instanceof BigDecimal d ? new Expr.Literal(d, DataType.DECIMAL)
+                    : Expr.lit((Double) l.value());
             case STRING -> Expr.lit((String) l.value());
             case DATE -> Expr.date(l.value().toString());
             case BOOLEAN -> Expr.lit((Boolean) l.value());
@@ -157,7 +159,8 @@ final class ExprTranslator {
             return Expr.lit(-(Long) l.value());
         }
         if (n.input() instanceof Ast.Literal l && l.kind() == LiteralKind.DECIMAL) {
-            return Expr.lit(-(Double) l.value());
+            return l.value() instanceof BigDecimal d ? new Expr.Literal(d.negate(), DataType.DECIMAL)
+                    : Expr.lit(-(Double) l.value());
         }
         return typedOrNull(n.input(), DataType.INT32).negate();
     }
