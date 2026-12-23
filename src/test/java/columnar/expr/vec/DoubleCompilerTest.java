@@ -44,7 +44,13 @@ class DoubleCompilerTest {
                 col("price").binary(BinaryOp.DIVIDE, col("discount")),
                 discPrice,
                 discPrice.binary(BinaryOp.MULTIPLY,
-                        Expr.lit(1.0).binary(BinaryOp.ADD, col("tax"))));
+                        Expr.lit(1.0).binary(BinaryOp.ADD, col("tax"))),
+                // A column or constant left of a compound side.
+                col("price").binary(BinaryOp.DIVIDE, Expr.lit(1.0).binary(BinaryOp.ADD, col("tax"))),
+                col("price").binary(BinaryOp.SUBTRACT, col("discount").binary(BinaryOp.MULTIPLY, col("tax"))),
+                Expr.lit(10.0).binary(BinaryOp.SUBTRACT, discPrice),
+                Expr.lit(2.0).binary(BinaryOp.DIVIDE, col("price").binary(BinaryOp.ADD, col("tax"))),
+                discPrice.binary(BinaryOp.DIVIDE, Expr.lit(4.0)));
     }
 
     private static VectorBatch batch(Random random, int size, boolean nulls) {

@@ -1172,3 +1172,24 @@ threads, from memory and from Parquet, against one thread's exact order.
   rule, a table entry or the tail loop each failed that test. Dropping the
   2-lane mask failed nothing, because two lanes cannot set a third bit.
 
+## Fusing arithmetic into one loop was measured, and left out
+
+- **Each expression node writes its own array.** `price * (1 - discount)`
+  gathers `price`, fills a constant, gathers `discount`, subtracts, then
+  multiplies: five passes over the batch. A fused version read the column or
+  constant operand inside its parent's loop, so the same expression took two
+  passes. It matched the scalar row engine on every test and failed them when
+  any operand order was flipped.
+- **It changed nothing measurable.** Q1, Q6, and an ungrouped
+  `sum(l_extendedprice * (1 - l_discount) * (1 + l_tax))` ran within run-to-run
+  noise of the unfused build at SF0.1, at one thread and at eight. A 1,024-row
+  batch is 8 KB per column, so every extra pass reads and writes L1 cache.
+  A standalone loop test
+  did show fusion about 1.8x faster, but only with arithmetic and nothing else
+  around it.
+- **Q1's time is in grouping, not arithmetic.** A JFR profile of Q1 on the
+  vector engine puts about 8% of samples in expression kernels, and most of the
+  rest in looking up group keys (the byte compare of `l_returnflag` and
+  `l_linestatus`) and in the per-group fold loops. With only four groups, each
+  `sums[group] += v` waits on the previous store to the same slot.
+
