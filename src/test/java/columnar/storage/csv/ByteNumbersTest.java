@@ -169,4 +169,30 @@ class ByteNumbersTest {
         byte[] record = "a|-123|b".getBytes(UTF_8);
         assertEquals(-123L, ByteNumbers.parseLong(record, 2, 4));
     }
+
+    private static long decimal(String text, int scale) {
+        byte[] b = text.getBytes(UTF_8);
+        return ByteNumbers.parseDecimal(b, 0, b.length, scale);
+    }
+
+    @Test
+    @DisplayName("a DECIMAL parses exactly to its unscaled long, padding short fractions")
+    void parsesDecimals() {
+        assertEquals(123_456, decimal("1234.56", 2));
+        assertEquals(-5, decimal("-0.05", 2));
+        assertEquals(1_200, decimal("12", 2));
+        assertEquals(1_250, decimal("+12.5", 2));
+        assertEquals(50, decimal(".5", 2));
+        assertEquals(700, decimal("7.", 2));
+        assertEquals(999_999_999_999_999_999L, decimal("999999999999999999", 0));
+        assertEquals(new java.math.BigDecimal("98765.4321").unscaledValue().longValue(), decimal("98765.4321", 4));
+    }
+
+    @Test
+    @DisplayName("extra fraction digits, junk and overflow are errors, never rounded")
+    void refusesInexactDecimals() {
+        for (String bad : new String[] {"1.234", "", "-", ".", "1.2.3", "1e5", "12a", "99999999999999999.99"}) {
+            assertThrows(NumberFormatException.class, () -> decimal(bad, 2), bad);
+        }
+    }
 }

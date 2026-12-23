@@ -14,7 +14,7 @@ public final class ParquetMetadata {
 
     /** Type, repetition and converted type are -1 when absent. */
     public record SchemaElement(String name, int type, int repetition, int numChildren, int convertedType,
-            TStruct logicalType) {
+            TStruct logicalType, int scale) {
     }
 
     public record RowGroup(long numRows, List<Column> columns) {
@@ -35,7 +35,7 @@ public final class ParquetMetadata {
         List<SchemaElement> schema = new ArrayList<>();
         for (TStruct e : s.<TStruct>list(2)) {
             schema.add(new SchemaElement(e.string(4), optional(e, 1), optional(e, 3), optional(e, 5) < 0 ? 0
-                    : optional(e, 5), optional(e, 6), e.struct(10)));
+                    : optional(e, 5), optional(e, 6), e.struct(10), optional(e, 7)));
         }
         List<RowGroup> groups = new ArrayList<>();
         for (TStruct g : s.<TStruct>list(4)) {

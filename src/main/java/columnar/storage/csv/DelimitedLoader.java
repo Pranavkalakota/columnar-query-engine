@@ -1,6 +1,7 @@
 package columnar.storage.csv;
 
 import columnar.types.Dates;
+import columnar.types.Field;
 import columnar.types.Schema;
 import columnar.vector.BooleanVector;
 import columnar.vector.ColumnVector;
@@ -64,7 +65,7 @@ public final class DelimitedLoader implements Closeable {
             if (length == 0) {
                 storeNull(vector, row);
             } else {
-                storeValue(vector, row, reader.data(), start, length);
+                storeValue(vector, schema.field(column), row, reader.data(), start, length);
             }
         } catch (RuntimeException e) {
             throw new IOException("record %d, column '%s': %s"
@@ -81,8 +82,10 @@ public final class DelimitedLoader implements Closeable {
         }
     }
 
-    private static void storeValue(ColumnVector vector, int row, byte[] data, int start, int length) {
-        switch (vector.type()) {
+    private static void storeValue(ColumnVector vector, Field field, int row, byte[] data, int start, int length) {
+        switch (field.type()) {
+            case DECIMAL -> ((LongVector) vector).set(row, ByteNumbers.parseDecimal(data, start, length,
+                    field.scale()));
             case INT32 -> ((IntVector) vector).set(row, ByteNumbers.parseInt(data, start, length));
             case DATE -> ((IntVector) vector).set(row, Dates.parse(data, start, length));
             case INT64 -> ((LongVector) vector).set(row, ByteNumbers.parseLong(data, start, length));

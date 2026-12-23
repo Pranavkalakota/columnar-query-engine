@@ -46,11 +46,19 @@ class ParquetSchemaTest {
     }
 
     @Test
-    @DisplayName("nested, decimal, timestamp, blob and wide unsigned columns are refused by name")
+    @DisplayName("a DECIMAL stored as INT64 keeps its scale")
+    void mapsDecimals() throws IOException {
+        ParquetSchema.Leaf[] l = leaves("SELECT 1.5::DECIMAL(15, 2) AS p, 2::DECIMAL(18, 0) AS q");
+        assertEquals("(p DECIMAL(18,2), q DECIMAL(18,0))", ParquetSchema.schema(List.of(l)).toString());
+    }
+
+    @Test
+    @DisplayName("nested, narrow or wide decimal, timestamp, blob and wide unsigned columns are refused by name")
     void refusesUnsupportedTypes() {
         for (String[] c : List.of(new String[] {"SELECT [1, 2] AS l", "nested type"},
                 new String[] {"SELECT {'a': 1} AS s", "nested type"},
-                new String[] {"SELECT 1.5::DECIMAL(10, 2) AS d", "unsupported: INT"},
+                new String[] {"SELECT 1.5::DECIMAL(4, 2) AS d", "unsupported: INT32"},
+                new String[] {"SELECT 1.5::DECIMAL(38, 2) AS d", "unsupported: FIXED_LEN_BYTE_ARRAY"},
                 new String[] {"SELECT TIMESTAMP '2020-01-01' AS t", "unsupported: INT64"},
                 new String[] {"SELECT '\\x00'::BLOB AS b", "unsupported: BYTE_ARRAY"},
                 new String[] {"SELECT 4000000000::UINTEGER AS u", "unsupported: INT32"})) {

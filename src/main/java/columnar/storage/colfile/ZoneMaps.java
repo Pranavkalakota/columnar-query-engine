@@ -4,8 +4,11 @@ import columnar.expr.BinaryOp;
 import columnar.expr.Expr;
 import columnar.expr.UnaryOp;
 import columnar.types.DataType;
+import columnar.types.Decimals;
+import columnar.types.Field;
 import columnar.types.Ordering;
 import columnar.types.Schema;
+import java.math.BigDecimal;
 import java.util.function.IntFunction;
 
 /** Decides from zone maps whether a row group can match. */
@@ -108,10 +111,14 @@ public final class ZoneMaps {
         if (literal.value() == null || s.nullCount() >= rows) {
             return ONLY_NULL;
         }
+        Object value = bound(c, literal.value());
+        if (value == null) {
+            return ANY;
+        }
         Object lo = s.min() != null ? s.min() : Double.valueOf(Double.NaN);
         Object hi = s.hasNaN() ? Double.valueOf(Double.NaN) : s.max();
-        int atLo = Ordering.compareValues(lo, literal.value());
-        int atHi = Ordering.compareValues(hi, literal.value());
+        int atLo = Ordering.compareValues(lo, value);
+        int atHi = Ordering.compareValues(hi, value);
         boolean nulls = s.nullCount() > 0;
         return switch (op) {
             case LESS -> new Outcomes(atLo < 0, atHi >= 0, nulls);
@@ -121,6 +128,22 @@ public final class ZoneMaps {
             case EQUAL -> new Outcomes(atLo <= 0 && atHi >= 0, atLo != 0 || atHi != 0, nulls);
             default -> new Outcomes(atLo != 0 || atHi != 0, atLo <= 0 && atHi >= 0, nulls);
         };
+    }
+
+    /** A DECIMAL bound in the column's unscaled units, or null. */
+    private Object bound(Expr.ColumnRef c, Object value) {
+        Field field = schema.field(schema.requireIndexOf(c.name()));
+        if (field.type() != DataType.DECIMAL) {
+            return value;
+        }
+        if (!(value instanceof BigDecimal d) || d.scale() > field.scale()) {
+            return null;
+        }
+        try {
+            return Decimals.unscaled(d, field.scale());
+        } catch (ArithmeticException tooBig) {
+            return null;
+        }
     }
 
     private static BinaryOp mirror(BinaryOp op) {

@@ -121,6 +121,42 @@ public final class ByteNumbers {
         throw new IllegalArgumentException("not a boolean: " + value);
     }
 
+    /** Exact: more fraction digits than the scale is an error. */
+    public static long parseDecimal(byte[] bytes, int offset, int length, int scale) {
+        int i = offset;
+        int end = offset + length;
+        boolean negative = length > 0 && bytes[i] == '-';
+        if (negative || length > 0 && bytes[i] == '+') {
+            i++;
+        }
+        long result = 0;
+        int digits = 0;
+        int fraction = -1;
+        try {
+            for (; i < end; i++) {
+                int digit = bytes[i] - '0';
+                if (bytes[i] == '.' && fraction < 0) {
+                    fraction = 0;
+                    continue;
+                }
+                if (digit < 0 || digit > 9) {
+                    throw new NumberFormatException("not a decimal: " + text(bytes, offset, length));
+                }
+                result = Math.addExact(Math.multiplyExact(result, 10), digit);
+                digits++;
+                fraction += fraction >= 0 ? 1 : 0;
+            }
+            int places = Math.max(fraction, 0);
+            if (digits == 0 || places > scale) {
+                throw new NumberFormatException("not a DECIMAL with scale " + scale + ": " + text(bytes, offset, length));
+            }
+            result = Math.multiplyExact(result, columnar.types.Decimals.power(scale - places));
+        } catch (ArithmeticException e) {
+            throw new NumberFormatException("out of range for a DECIMAL: " + text(bytes, offset, length));
+        }
+        return negative ? -result : result;
+    }
+
     private static String text(byte[] bytes, int offset, int length) {
         return new String(bytes, offset, length, StandardCharsets.UTF_8);
     }

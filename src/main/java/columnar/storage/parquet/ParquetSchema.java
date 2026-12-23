@@ -1,6 +1,7 @@
 package columnar.storage.parquet;
 
 import columnar.types.DataType;
+import columnar.types.Decimals;
 import columnar.types.Field;
 import columnar.types.Schema;
 import java.util.ArrayList;
@@ -19,7 +20,7 @@ public final class ParquetSchema {
         "BYTE_ARRAY", "FIXED_LEN_BYTE_ARRAY"};
 
     /** One column: engine type, stored type, and whether NULLs allowed. */
-    public record Leaf(String name, DataType type, int physical, boolean optional) {
+    public record Leaf(String name, DataType type, int physical, boolean optional, int scale) {
     }
 
     private ParquetSchema() {
@@ -37,14 +38,15 @@ public final class ParquetSchema {
             if (e.repetition() == 2) {
                 throw ParquetException.unsupported("repeated column " + e.name());
             }
-            out.add(new Leaf(e.name(), type(e), e.type(), e.repetition() != 0));
+            DataType type = type(e);
+            out.add(new Leaf(e.name(), type, e.type(), e.repetition() != 0, type == DataType.DECIMAL ? scale(e) : 0));
         }
         return out;
     }
 
     public static Schema schema(List<Leaf> leaves) {
         List<Field> fields = new ArrayList<>();
-        leaves.forEach(l -> fields.add(Field.of(l.name(), l.type())));
+        leaves.forEach(l -> fields.add(new Field(l.name(), l.type(), true, l.scale())));
         return Schema.of(fields);
     }
 
@@ -57,6 +59,7 @@ public final class ParquetSchema {
         boolean string = logical != null ? logical.has(1) || logical.has(4) || logical.has(12)
                 : converted == 0 || converted == 4 || converted == 19;
         boolean date = logical != null ? logical.has(6) : converted == 6;
+        boolean decimal = logical != null ? logical.has(5) : converted == 5;
         TStruct integer = logical == null ? null : logical.struct(10);
         boolean plainInt = logical == null ? converted < 0 || converted >= 15 && converted <= 18
                 : integer != null && integer.bool(2, true);
@@ -66,7 +69,8 @@ public final class ParquetSchema {
             case BOOLEAN -> annotation == null ? DataType.BOOLEAN : null;
             case INT32 -> date ? DataType.DATE : plainInt || unsigned && bits(integer, converted) < 32
                     ? DataType.INT32 : null;
-            case INT64 -> plainInt ? DataType.INT64 : null;
+            case INT64 -> plainInt ? DataType.INT64 : decimal && scale(e) <= Decimals.MAX_SCALE ? DataType.DECIMAL
+                    : null;
             case FLOAT, DOUBLE -> annotation == null ? DataType.DOUBLE : null;
             case BYTE_ARRAY -> string ? DataType.VARCHAR : null;
             default -> null;
@@ -77,6 +81,12 @@ public final class ParquetSchema {
                     + " in column " + e.name());
         }
         return type;
+    }
+
+    /** The logical type's scale, else the element's own. */
+    private static int scale(ParquetMetadata.SchemaElement e) throws ParquetException {
+        TStruct logical = e.logicalType() == null ? null : e.logicalType().struct(5);
+        return logical != null ? logical.i32(1) : Math.max(e.scale(), 0);
     }
 
     private static int bits(TStruct integer, int converted) throws ParquetException {
