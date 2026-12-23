@@ -35,6 +35,9 @@ import columnar.plan.Plan;
 import columnar.plan.optimizer.Optimizer;
 import columnar.sql.Binder;
 import columnar.storage.InMemoryTable;
+import columnar.types.DataType;
+import columnar.types.Decimals;
+import columnar.types.Field;
 import columnar.vector.VectorBatch;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -221,6 +224,12 @@ public final class Engine {
         return out;
     }
 
+    /** DECIMAL leaves the engine as an exact BigDecimal. */
+    private static Object boxed(Object value, Field field) {
+        return value instanceof Long l && field.type() == DataType.DECIMAL ? Decimals.toBigDecimal(l, field.scale())
+                : value;
+    }
+
     private static QueryResult drain(VectorOperator op) {
         List<List<Object>> rows = new ArrayList<>();
         try (op) {
@@ -231,7 +240,7 @@ public final class Engine {
                     int row = batch.rowIndex(i);
                     List<Object> values = new ArrayList<>(batch.schema().size());
                     for (int c = 0; c < batch.schema().size(); c++) {
-                        values.add(batch.column(c).valueAt(row));
+                        values.add(boxed(batch.column(c).valueAt(row), op.schema().field(c)));
                     }
                     rows.add(values);
                 }
@@ -248,7 +257,7 @@ public final class Engine {
             while ((row = op.next()) != null) {
                 List<Object> values = new ArrayList<>(op.schema().size());
                 for (int c = 0; c < op.schema().size(); c++) {
-                    values.add(row.get(c));
+                    values.add(boxed(row.get(c), op.schema().field(c)));
                 }
                 rows.add(values);
             }

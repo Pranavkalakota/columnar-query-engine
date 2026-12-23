@@ -27,7 +27,7 @@ final class RowFolder extends GroupFolder {
     @Override
     void ensure(int count) {
         while (groups.size() < count) {
-            groups.add(Accumulator.create(aggregate.function(), aggregate.resultType(input)));
+            groups.add(Accumulator.create(aggregate, input));
         }
     }
 

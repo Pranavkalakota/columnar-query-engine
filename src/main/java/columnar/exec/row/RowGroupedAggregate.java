@@ -105,8 +105,7 @@ public final class RowGroupedAggregate implements RowOperator {
     private Accumulator[] newState() {
         Accumulator[] state = new Accumulator[aggregates.size()];
         for (int i = 0; i < state.length; i++) {
-            state[i] = Accumulator.create(aggregates.get(i).function(),
-                    schema.type(keyColumns.length + i));
+            state[i] = Accumulator.create(aggregates.get(i), child.schema());
         }
         return state;
     }

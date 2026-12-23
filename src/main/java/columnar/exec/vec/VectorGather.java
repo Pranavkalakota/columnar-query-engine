@@ -40,7 +40,7 @@ public final class VectorGather {
                     t[r] = s[rows[from + r]];
                 }
             }
-            case INT64 -> {
+            case INT64, DECIMAL -> {
                 long[] s = ((LongVector) src).values();
                 long[] t = ((LongVector) out).values();
                 for (int r = 0; r < n; r++) {

@@ -1,5 +1,7 @@
 package columnar.types;
 
+import java.math.BigDecimal;
+
 import java.util.Arrays;
 
 /** How DuckDB orders values, for sorting and comparing alike. */
@@ -24,6 +26,11 @@ public final class Ordering {
 
     /** The evaluator's order: numerics widen, strings by code point. */
     public static int compareValues(Object a, Object b) {
+        if (a instanceof BigDecimal || b instanceof BigDecimal) {
+            return a instanceof Double || b instanceof Double
+                    ? compareDoubles(((Number) a).doubleValue(), ((Number) b).doubleValue())
+                    : exact((Number) a).compareTo(exact((Number) b));
+        }
         if (a instanceof Number x && b instanceof Number y) {
             return a instanceof Double || b instanceof Double
                     ? compareDoubles(x.doubleValue(), y.doubleValue())
@@ -36,6 +43,10 @@ public final class Ordering {
             return Boolean.compare(x, y);
         }
         throw new IllegalArgumentException("cannot compare " + a + " with " + b);
+    }
+
+    private static BigDecimal exact(Number n) {
+        return n instanceof BigDecimal d ? d : BigDecimal.valueOf(n.longValue());
     }
 
     /** Code point order, not UTF-16 order like compareTo. */

@@ -171,7 +171,7 @@ public final class PredicateCompiler {
 
     /** Refuses a literal an int column cannot hold exactly. */
     static int narrow(Object value, Expr expr) {
-        if (value instanceof Double d && d != Math.rint(d)) {
+        if (value instanceof Double d && d != Math.rint(d) || value instanceof java.math.BigDecimal) {
             throw new UnsupportedOperationException("fractional literal on an int column: " + expr);
         }
         long exact = ((Number) value).longValue();

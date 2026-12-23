@@ -55,7 +55,7 @@ public final class Rechunk {
         switch (src.type()) {
             case INT32, DATE -> System.arraycopy(((IntVector) src).values(), from,
                     ((IntVector) dst).values(), to, n);
-            case INT64 -> System.arraycopy(((LongVector) src).values(), from,
+            case INT64, DECIMAL -> System.arraycopy(((LongVector) src).values(), from,
                     ((LongVector) dst).values(), to, n);
             case DOUBLE -> System.arraycopy(((DoubleVector) src).values(), from,
                     ((DoubleVector) dst).values(), to, n);

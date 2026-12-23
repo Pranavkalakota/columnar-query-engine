@@ -2,8 +2,10 @@ package columnar.expr;
 
 import columnar.exec.row.Row;
 import columnar.types.DataType;
+import columnar.types.Decimals;
 import columnar.types.Ordering;
 import columnar.types.Schema;
+import java.math.BigDecimal;
 import java.util.IdentityHashMap;
 import java.util.Map;
 
@@ -16,11 +18,14 @@ public final class RowEvaluator {
     private final Map<Expr, DataType> nodeTypes = new IdentityHashMap<>();
     private final Map<Expr, Column> columns = new IdentityHashMap<>();
     private final Map<Expr, LikePattern> patterns = new IdentityHashMap<>();
+    private final Map<Expr, Integer> scales = new IdentityHashMap<>();
+    /** DECIMAL constants as unscaled longs, unboxed once. */
+    private final Map<Expr, Long> unscaled = new IdentityHashMap<>();
 
     public RowEvaluator(Expr expr, Schema schema) {
-        this.expr = expr;
-        this.type = expr.type(schema);
-        resolve(expr, schema);
+        this.expr = DecimalScales.align(expr, schema);
+        this.type = this.expr.type(schema);
+        resolve(this.expr, schema);
     }
 
     public DataType type() {
@@ -29,6 +34,9 @@ public final class RowEvaluator {
 
     private void resolve(Expr e, Schema schema) {
         nodeTypes.put(e, e.type(schema));
+        if (nodeTypes.get(e) == DataType.DECIMAL) {
+            scales.put(e, e.scale(schema));
+        }
         switch (e) {
             case Expr.ColumnRef c -> {
                 int index = schema.requireIndexOf(c.name());
@@ -39,7 +47,11 @@ public final class RowEvaluator {
                 resolve(b.right(), schema);
             }
             case Expr.Unary u -> resolve(u.input(), schema);
-            case Expr.Literal ignored -> { }
+            case Expr.Literal l -> {
+                if (l.value() instanceof BigDecimal d) {
+                    unscaled.put(l, d.unscaledValue().longValueExact());
+                }
+            }
             case Expr.Case c -> {
                 for (Expr.When when : c.whens()) {
                     resolve(when.condition(), schema);
@@ -49,7 +61,10 @@ public final class RowEvaluator {
                     resolve(c.otherwise(), schema);
                 }
             }
-            case Expr.In in -> resolve(in.input(), schema);
+            case Expr.In in -> {
+                resolve(in.input(), schema);
+                in.values().forEach(v -> resolve(v, schema));
+            }
             case Expr.Like like -> {
                 resolve(like.input(), schema);
                 patterns.put(like, new LikePattern(like.pattern()));
@@ -64,7 +79,7 @@ public final class RowEvaluator {
 
     private Object eval(Expr e, Row row) {
         return switch (e) {
-            case Expr.Literal l -> l.value();
+            case Expr.Literal l -> constant(l);
             case Expr.ColumnRef c -> read(columns.get(c), row);
             case Expr.Binary b -> evalBinary(b, row);
             case Expr.Unary u -> evalUnary(u, row);
@@ -81,16 +96,28 @@ public final class RowEvaluator {
     private Object evalCase(Expr.Case c, Row row) {
         for (Expr.When when : c.whens()) {
             if (Boolean.TRUE.equals(eval(when.condition(), row))) {
-                return widened(eval(when.value(), row), nodeTypes.get(c));
+                return as(when.value(), eval(when.value(), row), nodeTypes.get(c));
             }
         }
-        return c.otherwise() == null ? null : widened(eval(c.otherwise(), row), nodeTypes.get(c));
+        return c.otherwise() == null ? null : as(c.otherwise(), eval(c.otherwise(), row), nodeTypes.get(c));
+    }
+
+    private Object constant(Expr.Literal l) {
+        return l.value() instanceof BigDecimal ? unscaled.get(l) : l.value();
+    }
+
+    /** Converts a value from its node's type to another. */
+    private Object as(Expr from, Object value, DataType type) {
+        if (value instanceof Long l && type == DataType.DOUBLE && nodeTypes.get(from) == DataType.DECIMAL) {
+            return Decimals.toDouble(l, scales.get(from));
+        }
+        return widened(value, type);
     }
 
     /** Every branch yields the CASE's own type. */
     private static Object widened(Object value, DataType type) {
         return switch (value) {
-            case Integer i when type == DataType.INT64 -> (long) i;
+            case Integer i when type == DataType.INT64 || type == DataType.DECIMAL -> (long) i;
             case Integer i when type == DataType.DOUBLE -> (double) i;
             case Long l when type == DataType.DOUBLE -> (double) l;
             case null, default -> value;
@@ -104,10 +131,13 @@ public final class RowEvaluator {
             return null;
         }
         boolean sawNull = false;
+        boolean decimal = nodeTypes.get(in.input()) == DataType.DECIMAL;
         for (Expr.Literal candidate : in.values()) {
+            Object against = decimal ? constant(candidate) : candidate.value();
+            Object probe = decimal && against instanceof Double ? as(in.input(), value, DataType.DOUBLE) : value;
             if (candidate.value() == null) {
                 sawNull = true;
-            } else if (Ordering.compareValues(value, candidate.value()) == 0) {
+            } else if (Ordering.compareValues(probe, against) == 0) {
                 return true;
             }
         }
@@ -154,7 +184,14 @@ public final class RowEvaluator {
         if (l == null || r == null) {
             return null;
         }
-        return b.op().isComparison() ? compare(b.op(), l, r) : arithmetic(b.op(), nodeTypes.get(b), l, r);
+        DataType lt = nodeTypes.get(b.left());
+        DataType rt = nodeTypes.get(b.right());
+        // A DECIMAL beside a DOUBLE is compared as a double.
+        if (lt == DataType.DOUBLE && rt == DataType.DECIMAL || lt == DataType.DECIMAL && rt == DataType.DOUBLE) {
+            l = as(b.left(), l, DataType.DOUBLE);
+            r = as(b.right(), r, DataType.DOUBLE);
+        }
+        return b.op().isComparison() ? compare(b.op(), l, r) : arithmetic(b, l, r);
     }
 
     /** Three-valued AND and OR. */
@@ -184,10 +221,12 @@ public final class RowEvaluator {
     }
 
     /** Division always lands in the double branch. */
-    private static Object arithmetic(BinaryOp op, DataType type, Object l, Object r) {
+    private Object arithmetic(Expr.Binary node, Object l, Object r) {
+        BinaryOp op = node.op();
+        DataType type = nodeTypes.get(node);
         if (type == DataType.DOUBLE) {
-            double a = ((Number) l).doubleValue();
-            double b = ((Number) r).doubleValue();
+            double a = ((Number) as(node.left(), l, type)).doubleValue();
+            double b = ((Number) as(node.right(), r, type)).doubleValue();
             return switch (op) {
                 case ADD -> a + b;
                 case SUBTRACT -> a - b;
@@ -197,6 +236,13 @@ public final class RowEvaluator {
         }
         long a = ((Number) l).longValue();
         long b = ((Number) r).longValue();
+        if (type == DataType.DECIMAL) {
+            return switch (op) {
+                case ADD -> Math.addExact(a, b);
+                case SUBTRACT -> Math.subtractExact(a, b);
+                default -> Math.multiplyExact(a, b);
+            };
+        }
         long value = switch (op) {
             case ADD -> a + b;
             case SUBTRACT -> a - b;

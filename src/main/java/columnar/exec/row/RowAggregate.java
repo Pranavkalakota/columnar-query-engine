@@ -55,7 +55,7 @@ public final class RowAggregate implements RowOperator {
         produced = true;
         Accumulator[] state = new Accumulator[aggregates.size()];
         for (int i = 0; i < state.length; i++) {
-            state[i] = Accumulator.create(aggregates.get(i).function(), schema.type(i));
+            state[i] = Accumulator.create(aggregates.get(i), child.schema());
         }
         Row row;
         while ((row = child.next()) != null) {

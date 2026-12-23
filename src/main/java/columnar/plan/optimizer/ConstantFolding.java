@@ -8,6 +8,7 @@ import columnar.expr.RowEvaluator;
 import columnar.plan.Plan;
 import columnar.storage.InMemoryTable;
 import columnar.types.DataType;
+import columnar.types.Decimals;
 import columnar.types.Schema;
 import java.util.List;
 
@@ -89,14 +90,15 @@ public final class ConstantFolding implements Rule {
         try {
             DataType type = e.type(NO_COLUMNS);
             Object value = new RowEvaluator(e, NO_COLUMNS).evaluate(new ObjectRow(NO_COLUMNS));
-            return new Expr.Literal(value == null ? null : normalized(value, type), type);
+            return new Expr.Literal(value == null ? null : normalized(value, type, e), type);
         } catch (RuntimeException ex) {
             return e;
         }
     }
 
-    private static Object normalized(Object value, DataType type) {
+    private static Object normalized(Object value, DataType type, Expr e) {
         return switch (type) {
+            case DECIMAL -> Decimals.toBigDecimal((Long) value, e.scale(NO_COLUMNS));
             case INT32, DATE -> ((Number) value).intValue();
             case INT64 -> ((Number) value).longValue();
             case DOUBLE -> ((Number) value).doubleValue();

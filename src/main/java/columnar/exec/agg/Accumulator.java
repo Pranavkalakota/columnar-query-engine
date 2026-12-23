@@ -1,6 +1,8 @@
 package columnar.exec.agg;
 
 import columnar.types.DataType;
+import columnar.types.Decimals;
+import columnar.types.Schema;
 import columnar.types.Ordering;
 
 /** Folds one aggregate's running state. */
@@ -13,6 +15,16 @@ public sealed interface Accumulator {
 
     /** Folds in another accumulator of the same kind. */
     void merge(Accumulator other);
+
+    /** A DECIMAL average divides out the input's scale. */
+    static Accumulator create(Aggregate aggregate, Schema input) {
+        Accumulator out = create(aggregate.function(), aggregate.resultType(input));
+        boolean decimal = aggregate.input() != null && aggregate.input().type(input) == DataType.DECIMAL;
+        if (out instanceof Average average && decimal) {
+            average.unit = Decimals.power(aggregate.input().scale(input));
+        }
+        return out;
+    }
 
     static Accumulator create(AggregateFunction function, DataType resultType) {
         return switch (function) {
@@ -117,6 +129,7 @@ public sealed interface Accumulator {
     final class Average implements Accumulator {
         private double sum;
         private long count;
+        private long unit = 1;
 
         @Override
         public void accept(Object value) {
@@ -134,7 +147,7 @@ public sealed interface Accumulator {
 
         @Override
         public Object result() {
-            return count == 0 ? null : sum / count;
+            return count == 0 ? null : sum / count / unit;
         }
     }
 
