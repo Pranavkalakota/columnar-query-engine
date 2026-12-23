@@ -9,6 +9,7 @@ import columnar.expr.vec.DoubleKernel;
 import columnar.expr.vec.LongCompiler;
 import columnar.expr.vec.LongKernel;
 import columnar.types.DataType;
+import columnar.types.Decimals;
 import columnar.types.Schema;
 import columnar.vector.VectorBatch;
 import java.util.Arrays;
@@ -47,7 +48,7 @@ abstract class GroupFolder {
         return switch (function) {
             case COUNT -> ColumnFolders.count(column(expr, input));
             case MIN, MAX -> {
-                if (type != DataType.INT32 && type != DataType.DATE && type != DataType.INT64 && type != DataType.DOUBLE) {
+                if (type == DataType.VARCHAR || type == DataType.BOOLEAN) {
                     throw new UnsupportedOperationException("no kernel for " + function + " over " + type);
                 }
                 yield ColumnFolders.extremes(column(expr, input), type, function == AggregateFunction.MAX);
@@ -57,12 +58,13 @@ abstract class GroupFolder {
                 if (type == DataType.DOUBLE) {
                     yield sums(DoubleCompiler.compile(expr, input), mean);
                 }
-                if (type != DataType.INT32 && type != DataType.INT64) {
+                if (type != DataType.INT32 && type != DataType.INT64 && type != DataType.DECIMAL) {
                     throw new UnsupportedOperationException("no kernel for " + function + " over " + type);
                 }
+                long unit = type == DataType.DECIMAL ? Decimals.power(expr.scale(input)) : 1;
                 yield expr instanceof Expr.ColumnRef
-                        ? ColumnFolders.integerSums(column(expr, input), type, mean)
-                        : new LongSums(LongCompiler.compile(expr, input), mean);
+                        ? ColumnFolders.integerSums(column(expr, input), type, mean, unit)
+                        : new LongSums(LongCompiler.compile(expr, input), mean, unit);
             }
         };
     }
@@ -174,15 +176,17 @@ abstract class GroupFolder {
     private static final class LongSums extends GroupFolder {
         private final LongKernel kernel;
         private final boolean mean;
+        private final long unit;
         private final LongTotals sums = new LongTotals();
         private double[] means = new double[64];
         private long[] counts = new long[64];
         private long[] values = new long[0];
         private boolean[] valid = new boolean[0];
 
-        LongSums(LongKernel kernel, boolean mean) {
+        LongSums(LongKernel kernel, boolean mean, long unit) {
             this.kernel = kernel;
             this.mean = mean;
+            this.unit = unit;
         }
 
         @Override
@@ -230,7 +234,7 @@ abstract class GroupFolder {
             if (counts[group] == 0) {
                 return null;
             }
-            return mean ? (Object) (means[group] / counts[group]) : (Object) sums.total(group);
+            return mean ? (Object) (means[group] / counts[group] / unit) : (Object) sums.total(group);
         }
     }
 }

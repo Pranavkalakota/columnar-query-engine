@@ -4,6 +4,7 @@ import columnar.expr.BinaryOp;
 import columnar.expr.Expr;
 import columnar.expr.UnaryOp;
 import columnar.types.DataType;
+import columnar.types.Field;
 import columnar.types.Schema;
 import columnar.vector.DoubleVector;
 import columnar.vector.IntVector;
@@ -106,6 +107,7 @@ public final class PredicateCompiler {
             case DOUBLE -> new DoubleKernel(index, op, notNaN(((Number) literal.value()).doubleValue(), expr));
             case INT32, DATE -> new IntKernel(index, op, narrow(literal.value(), expr));
             case VARCHAR -> StringCompare.equalTo(index, op, (String) literal.value());
+            case DECIMAL -> LongRange.of(index, op, unscaled(literal, schema.field(index), expr));
             default -> throw new UnsupportedOperationException("no kernel for " + schema.type(index));
         };
     }
@@ -167,6 +169,14 @@ public final class PredicateCompiler {
             throw new UnsupportedOperationException("a NaN constant has no kernel: " + expr);
         }
         return value;
+    }
+
+    /** Scales already match, unless the literal is a DOUBLE. */
+    private static long unscaled(Expr.Literal literal, Field field, Expr expr) {
+        if (!(literal.value() instanceof java.math.BigDecimal d) || d.scale() != field.scale()) {
+            throw new UnsupportedOperationException("needs a DECIMAL literal at the column's scale: " + expr);
+        }
+        return d.unscaledValue().longValueExact();
     }
 
     /** Refuses a literal an int column cannot hold exactly. */

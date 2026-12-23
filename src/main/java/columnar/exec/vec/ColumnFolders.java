@@ -20,8 +20,9 @@ final class ColumnFolders {
         return new Count(column);
     }
 
-    static GroupFolder integerSums(int column, DataType type, boolean mean) {
-        return new IntegerSums(column, type == DataType.INT64, mean);
+    /** A DECIMAL mean divides by unit, ten to its scale. */
+    static GroupFolder integerSums(int column, DataType type, boolean mean, long unit) {
+        return new IntegerSums(column, type.storage() == DataType.INT64, mean, unit);
     }
 
     static GroupFolder extremes(int column, DataType type, boolean max) {
@@ -83,14 +84,16 @@ final class ColumnFolders {
         private final int column;
         private final boolean wide;
         private final boolean mean;
+        private final long unit;
         private final LongTotals sums = new LongTotals();
         private double[] means = new double[64];
         private long[] counts = new long[64];
 
-        IntegerSums(int column, boolean wide, boolean mean) {
+        IntegerSums(int column, boolean wide, boolean mean, long unit) {
             this.column = column;
             this.wide = wide;
             this.mean = mean;
+            this.unit = unit;
         }
 
         @Override
@@ -141,7 +144,7 @@ final class ColumnFolders {
             if (counts[group] == 0) {
                 return null;
             }
-            return mean ? (Object) (means[group] / counts[group]) : (Object) sums.total(group);
+            return mean ? (Object) (means[group] / counts[group] / unit) : (Object) sums.total(group);
         }
     }
 
@@ -191,7 +194,7 @@ final class ColumnFolders {
             int[] sel = batch.selection();
             boolean nulls = v.mayHaveNulls();
             double[] doubles = type == DataType.DOUBLE ? ((DoubleVector) v).values() : null;
-            long[] longs = type == DataType.INT64 ? ((LongVector) v).values() : null;
+            long[] longs = type.storage() == DataType.INT64 ? ((LongVector) v).values() : null;
             int[] ints = doubles == null && longs == null ? ((IntVector) v).values() : null;
             for (int i = 0; i < rows; i++) {
                 int r = row(sel, i);
@@ -231,7 +234,7 @@ final class ColumnFolders {
             }
             return switch (type) {
                 case DOUBLE -> bestDouble[group];
-                case INT64 -> bestLong[group];
+                case INT64, DECIMAL -> bestLong[group];
                 default -> (int) bestLong[group];
             };
         }
