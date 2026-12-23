@@ -138,7 +138,7 @@ public final class RowEvaluator {
         }
         return switch (c.type()) {
             case INT32, DATE -> row.getInt(c.index());
-            case INT64 -> row.getLong(c.index());
+            case INT64, DECIMAL -> row.getLong(c.index());
             case DOUBLE -> row.getDouble(c.index());
             case BOOLEAN -> row.getBoolean(c.index());
             case VARCHAR -> row.getString(c.index());

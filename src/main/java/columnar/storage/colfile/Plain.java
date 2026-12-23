@@ -72,7 +72,7 @@ final class Plain {
         int bitmapBytes = nullCount > 0 ? words(rows) * 8 : 0;
         long fixed = switch (type) {
             case INT32, DATE -> rows * 4L;
-            case INT64, DOUBLE -> rows * 8L;
+            case INT64, DECIMAL, DOUBLE -> rows * 8L;
             case BOOLEAN -> words(rows) * 8L;
             case VARCHAR -> (rows + 1) * 4L;
         };
@@ -87,7 +87,7 @@ final class Plain {
                 in.asIntBuffer().get(x.values(), 0, rows);
                 yield x;
             }
-            case INT64 -> {
+            case INT64, DECIMAL -> {
                 LongVector x = new LongVector(rows);
                 in.asLongBuffer().get(x.values(), 0, rows);
                 yield x;

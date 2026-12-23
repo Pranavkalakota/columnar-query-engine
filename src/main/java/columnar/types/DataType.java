@@ -8,7 +8,9 @@ public enum DataType {
     DOUBLE(8),
     BOOLEAN(1),
     DATE(4),
-    VARCHAR(-1);
+    VARCHAR(-1),
+    /** A long holding value times ten to the column's scale. */
+    DECIMAL(8);
 
     /** Marks a type with no fixed width. */
     private static final int VARIABLE_WIDTH = -1;
@@ -21,12 +23,17 @@ public enum DataType {
 
     /** True for the types backed by an int[] or long[]. */
     public boolean isIntegral() {
-        return this == INT32 || this == INT64 || this == DATE;
+        return this == INT32 || this == INT64 || this == DATE || this == DECIMAL;
     }
 
     /** Types arithmetic accepts. DATE is deliberately not one. */
     public boolean isNumeric() {
-        return this == INT32 || this == INT64 || this == DOUBLE;
+        return this == INT32 || this == INT64 || this == DOUBLE || this == DECIMAL;
+    }
+
+    /** The type whose vectors hold this one's values. */
+    public DataType storage() {
+        return this == DECIMAL ? INT64 : this;
     }
 
     /** False only for VARCHAR. */
@@ -51,7 +58,7 @@ public enum DataType {
             if (left == DOUBLE || right == DOUBLE) {
                 return DOUBLE;
             }
-            return INT64;
+            return left == DECIMAL || right == DECIMAL ? DECIMAL : INT64;
         }
         throw new IllegalArgumentException("no common type for " + left + " and " + right);
     }
@@ -61,7 +68,7 @@ public enum DataType {
         if (!isNumeric()) {
             throw new IllegalArgumentException("SUM is not defined for " + this);
         }
-        return this == DOUBLE ? DOUBLE : INT64;
+        return this == DOUBLE || this == DECIMAL ? this : INT64;
     }
 
     /** Division always yields DOUBLE. */

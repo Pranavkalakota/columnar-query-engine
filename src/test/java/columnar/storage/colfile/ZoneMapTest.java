@@ -95,6 +95,7 @@ class ZoneMapTest {
             case VARCHAR -> Expr.lit(STRINGS[random.nextInt(STRINGS.length)]);
             case DATE -> new Expr.Literal(18_000 + k / 2, DataType.DATE);
             case BOOLEAN -> Expr.lit(random.nextBoolean());
+            case DECIMAL -> new Expr.Literal(java.math.BigDecimal.valueOf(k, random.nextInt(3)), DataType.DECIMAL);
         };
     }
 

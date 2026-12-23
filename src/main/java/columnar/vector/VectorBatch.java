@@ -42,7 +42,7 @@ public final class VectorBatch {
         return switch (field.type()) {
             case INT32 -> IntVector.ints(capacity);
             case DATE -> IntVector.dates(capacity);
-            case INT64 -> new LongVector(capacity);
+            case INT64, DECIMAL -> new LongVector(capacity);
             case DOUBLE -> new DoubleVector(capacity);
             case BOOLEAN -> new BooleanVector(capacity);
             case VARCHAR -> new StringVector(capacity);

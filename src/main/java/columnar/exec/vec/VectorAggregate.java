@@ -108,7 +108,7 @@ public final class VectorAggregate implements PartialAggregate<VectorAggregate> 
             }
             switch (schema.type(i)) {
                 case DOUBLE -> ((DoubleVector) out.column(i)).set(0, (Double) value);
-                case INT64 -> ((LongVector) out.column(i)).set(0, (Long) value);
+                case INT64, DECIMAL -> ((LongVector) out.column(i)).set(0, (Long) value);
                 case INT32, DATE -> ((IntVector) out.column(i)).set(0, (Integer) value);
                 case BOOLEAN -> ((BooleanVector) out.column(i)).set(0, (Boolean) value);
                 default -> throw new IllegalStateException("no writer for " + schema.type(i));

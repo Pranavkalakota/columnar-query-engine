@@ -1,7 +1,11 @@
 package columnar.types;
 
-/** One column's name, type, and whether it admits NULL. */
-public record Field(String name, DataType type, boolean nullable) {
+/** One column's name, type, NULL-ability and DECIMAL scale. */
+public record Field(String name, DataType type, boolean nullable, int scale) {
+
+    public Field(String name, DataType type, boolean nullable) {
+        this(name, type, nullable, 0);
+    }
 
     public Field {
         if (name == null || name.isBlank()) {
@@ -10,6 +14,24 @@ public record Field(String name, DataType type, boolean nullable) {
         if (type == null) {
             throw new IllegalArgumentException("field " + name + " needs a type");
         }
+        if (scale != 0 && type != DataType.DECIMAL || scale < 0 || scale > Decimals.MAX_SCALE) {
+            throw new IllegalArgumentException("field " + name + " cannot have scale " + scale);
+        }
+    }
+
+    /** A nullable DECIMAL with this many digits after the point. */
+    public static Field decimal(String name, int scale) {
+        return new Field(name, DataType.DECIMAL, true, scale);
+    }
+
+    /** The same field, admitting NULL. */
+    public Field asNullable() {
+        return new Field(name, type, true, scale);
+    }
+
+    /** The same field under another name. */
+    public Field renamed(String newName) {
+        return new Field(newName, type, nullable, scale);
     }
 
     /** A nullable field, the usual default. */
@@ -24,6 +46,7 @@ public record Field(String name, DataType type, boolean nullable) {
 
     @Override
     public String toString() {
-        return name + " " + type + (nullable ? "" : " NOT NULL");
+        String shown = type == DataType.DECIMAL ? "DECIMAL(18," + scale + ")" : type.toString();
+        return name + " " + shown + (nullable ? "" : " NOT NULL");
     }
 }

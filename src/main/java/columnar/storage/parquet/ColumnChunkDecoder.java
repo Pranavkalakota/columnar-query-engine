@@ -160,7 +160,7 @@ final class ColumnChunkDecoder {
         return switch (type) {
             case INT32 -> IntVector.ints(rows);
             case DATE -> IntVector.dates(rows);
-            case INT64 -> new LongVector(rows);
+            case INT64, DECIMAL -> new LongVector(rows);
             case DOUBLE -> new DoubleVector(rows);
             case BOOLEAN -> new BooleanVector(rows);
             case VARCHAR -> new StringVector(rows);

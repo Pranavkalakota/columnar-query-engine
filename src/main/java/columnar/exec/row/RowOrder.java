@@ -62,7 +62,7 @@ final class RowOrder {
             }
             int c = switch (types[k]) {
                 case INT32, DATE -> Integer.compare(row.getInt(column), (Integer) y);
-                case INT64 -> Long.compare(row.getLong(column), (Long) y);
+                case INT64, DECIMAL -> Long.compare(row.getLong(column), (Long) y);
                 case DOUBLE -> Ordering.compareDoubles(row.getDouble(column), (Double) y);
                 case BOOLEAN -> Boolean.compare(row.getBoolean(column), (Boolean) y);
                 case VARCHAR -> Ordering.compareStrings(row.getString(column), (String) y);
@@ -77,7 +77,7 @@ final class RowOrder {
     private static int compareValues(DataType type, Object x, Object y) {
         return switch (type) {
             case INT32, DATE -> Integer.compare((Integer) x, (Integer) y);
-            case INT64 -> Long.compare((Long) x, (Long) y);
+            case INT64, DECIMAL -> Long.compare((Long) x, (Long) y);
             case DOUBLE -> Ordering.compareDoubles((Double) x, (Double) y);
             case BOOLEAN -> Boolean.compare((Boolean) x, (Boolean) y);
             case VARCHAR -> Ordering.compareStrings((String) x, (String) y);

@@ -57,7 +57,7 @@ final class RowColumns {
         ColumnVector out = switch (type) {
             case INT32 -> IntVector.ints(Math.max(rows, 1));
             case DATE -> IntVector.dates(Math.max(rows, 1));
-            case INT64 -> new LongVector(Math.max(rows, 1));
+            case INT64, DECIMAL -> new LongVector(Math.max(rows, 1));
             case DOUBLE -> new DoubleVector(Math.max(rows, 1));
             case BOOLEAN -> new BooleanVector(Math.max(rows, 1));
             case VARCHAR -> throw new AssertionError();

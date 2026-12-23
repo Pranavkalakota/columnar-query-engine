@@ -18,7 +18,7 @@ abstract class GroupKeyStore {
     static GroupKeyStore create(DataType type) {
         return switch (type) {
             case INT32, DATE -> new Ints(type);
-            case INT64 -> new Longs();
+            case INT64, DECIMAL -> new Longs();
             case VARCHAR -> new Strings();
             case BOOLEAN -> new Booleans();
             default -> throw new UnsupportedOperationException("cannot group by " + type);

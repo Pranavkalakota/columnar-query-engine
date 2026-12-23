@@ -15,7 +15,7 @@ final class RowValues {
         }
         return switch (type) {
             case INT32, DATE -> row.getInt(column);
-            case INT64 -> row.getLong(column);
+            case INT64, DECIMAL -> row.getLong(column);
             case DOUBLE -> row.getDouble(column);
             case BOOLEAN -> row.getBoolean(column);
             case VARCHAR -> row.getString(column);

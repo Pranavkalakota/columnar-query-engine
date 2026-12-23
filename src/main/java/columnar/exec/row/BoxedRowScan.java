@@ -65,7 +65,7 @@ public final class BoxedRowScan implements RowOperator {
         }
         return switch (type) {
             case INT32, DATE -> ((IntVector) column).get(row);
-            case INT64 -> ((LongVector) column).get(row);
+            case INT64, DECIMAL -> ((LongVector) column).get(row);
             case DOUBLE -> ((DoubleVector) column).get(row);
             case BOOLEAN -> ((BooleanVector) column).get(row);
             case VARCHAR -> ((StringVector) column).getString(row);

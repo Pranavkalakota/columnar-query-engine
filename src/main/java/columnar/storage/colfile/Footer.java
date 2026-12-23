@@ -24,7 +24,8 @@ record Footer(Schema schema, List<RowGroup> groups) {
         for (Field field : schema.fields()) {
             out = putString(out, field.name());
             out = putString(out, field.type().name());
-            out = putInt(out, field.nullable() ? 1 : 0);
+            // Bit 0 is NULL-ability; the next byte holds the scale.
+            out = putInt(out, (field.nullable() ? 1 : 0) | field.scale() << 8);
         }
         out = putInt(out, groups.size());
         for (RowGroup group : groups) {
@@ -64,7 +65,8 @@ record Footer(Schema schema, List<RowGroup> groups) {
             for (int c = count(in); c > 0; c--) {
                 String name = getString(in);
                 DataType type = DataType.valueOf(getString(in));
-                fields.add(new Field(name, type, in.getInt() != 0));
+                int flags = in.getInt();
+                fields.add(new Field(name, type, (flags & 1) != 0, flags >>> 8));
             }
             Schema schema = Schema.of(fields);
             List<RowGroup> groups = new ArrayList<>();
@@ -133,7 +135,7 @@ record Footer(Schema schema, List<RowGroup> groups) {
     private static ByteBuffer putValue(ByteBuffer out, DataType type, Object value) {
         return switch (type) {
             case INT32, DATE -> room(out, 4).putInt((Integer) value);
-            case INT64 -> room(out, 8).putLong((Long) value);
+            case INT64, DECIMAL -> room(out, 8).putLong((Long) value);
             case DOUBLE -> room(out, 8).putDouble((Double) value);
             case BOOLEAN -> putInt(out, (Boolean) value ? 1 : 0);
             case VARCHAR -> putString(out, (String) value);
@@ -143,7 +145,7 @@ record Footer(Schema schema, List<RowGroup> groups) {
     private static Object getValue(ByteBuffer in, DataType type) throws CorruptFileException {
         return switch (type) {
             case INT32, DATE -> in.getInt();
-            case INT64 -> in.getLong();
+            case INT64, DECIMAL -> in.getLong();
             case DOUBLE -> in.getDouble();
             case BOOLEAN -> in.getInt() != 0;
             case VARCHAR -> getString(in);

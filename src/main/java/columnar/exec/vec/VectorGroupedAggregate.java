@@ -109,7 +109,7 @@ public final class VectorGroupedAggregate implements PartialAggregate<VectorGrou
         }
         switch (schema.type(column)) {
             case DOUBLE -> ((DoubleVector) out.column(column)).set(row, (Double) value);
-            case INT64 -> ((LongVector) out.column(column)).set(row, (Long) value);
+            case INT64, DECIMAL -> ((LongVector) out.column(column)).set(row, (Long) value);
             case INT32, DATE -> ((IntVector) out.column(column)).set(row, (Integer) value);
             case BOOLEAN -> ((BooleanVector) out.column(column)).set(row, (Boolean) value);
             default -> throw new IllegalStateException("no writer for " + schema.type(column));

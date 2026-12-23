@@ -20,7 +20,7 @@ abstract class ColumnBuffer {
     static ColumnBuffer create(DataType type) {
         return switch (type) {
             case INT32, DATE -> new Ints();
-            case INT64 -> new Longs();
+            case INT64, DECIMAL -> new Longs();
             case DOUBLE -> new Doubles();
             case BOOLEAN -> new Booleans();
             case VARCHAR -> new StringColumnBuffer();
