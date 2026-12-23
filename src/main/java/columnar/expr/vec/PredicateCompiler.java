@@ -212,6 +212,9 @@ public final class PredicateCompiler {
             DoubleVector column = (DoubleVector) batch.column(index);
             double[] values = column.values();
             Validity nulls = column.validity();
+            if (Simd.ON) {
+                return SimdCompare.doubles(values, op, constant, nulls, n, out);
+            }
             return switch (op) {
                 case LESS -> DoubleCompare.lt(values, constant, nulls, n, out);
                 case LESS_OR_EQUAL -> DoubleCompare.le(values, constant, nulls, n, out);
