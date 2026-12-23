@@ -66,40 +66,47 @@ Work in progress. What is in the repository so far:
 - Morsel-driven parallel scans, joins, aggregates, sorts and TopN on any thread count
 - Every thread count returns one thread's rows in one thread's order, 100 runs each
 - A failed worker cancels the rest, and the query rethrows its error without hanging
+- One script reruns all nine benchmark experiments, with charts and JFR flame graphs
 
-**Measured, at scale factor 0.1** (600,572 lineitem rows, in memory, single
-thread). TPC-H Q6, Q1, Q3, Q12 and Q14 run on all three engines, which agree on every
-output and match DuckDB:
+**Measured, at scale factor 1** (6,001,215 lineitem rows, in memory, one
+thread, 2026-12-23). TPC-H Q1, Q3, Q6, Q12 and Q14 run on all three engines,
+which agree on every output and match DuckDB:
 
 | Query | `ROW_BOXED` | `ROW_TUNED` | `VECTOR` | vector speedup |
 |---|---:|---:|---:|---:|
-| Q6 | 98.34 ms | 25.71 ms | 2.08 ms | **12.4x** over tuned |
-| Q1 | 148.20 ms | 87.57 ms | 29.35 ms | **2.9x** over tuned |
-| Q3, two joins | 120.04 ms | 29.91 ms | 11.49 ms | **2.6x** over tuned |
-| Q12, join and CASE | 145.57 ms | 32.45 ms | 4.41 ms | **7.4x** over tuned |
-| Q14, join, CASE and LIKE | 100.75 ms | 16.32 ms | 2.09 ms | **7.8x** over tuned |
-| Sort, 600K rows | 452.74 ms | 384.29 ms | 232.49 ms | **1.6x** over tuned |
-| Same sort, `LIMIT 10` | 98.50 ms | 5.78 ms | 0.95 ms | **6.1x** over tuned |
+| Q6 | 854.4 ms | 298.5 ms | 21.9 ms | **13.7x** over tuned |
+| Q1 | 1,517.4 ms | 1,190.2 ms | 301.4 ms | **3.95x** over tuned |
+| Q3, two joins | 1,067.1 ms | 292.8 ms | 79.9 ms | **3.67x** over tuned |
+| Q12, join and CASE | 1,145.9 ms | 386.5 ms | 102.0 ms | **3.79x** over tuned |
+| Q14, join, CASE and LIKE | 868.7 ms | 221.6 ms | 26.7 ms | **8.29x** over tuned |
+| Sort, 6M rows | 7,767.3 ms | 7,405.0 ms | 3,912.7 ms | **1.89x** over tuned |
+| Same sort, `LIMIT 10` | 704.7 ms | 65.6 ms | 10.4 ms | **6.29x** over tuned |
 
-At scale factor 1 (6,001,215 rows), Q6 holds at **11.3x** over tuned: 274.90 ms against 24.23 ms.
+![Speedup of VECTOR over each row engine](docs/img/e1-engines.png)
 
-With 4 threads at scale factor 1, Q1 runs **3.8x** faster, Q6 **3.5x** and Q3 **3.1x**; with 8, Q1 runs **7.4x** faster.
+With 4 threads Q1 runs **3.9x** faster than on one, Q6 **3.7x** and Q12 **3.6x**; with 8, Q1 runs **7.8x** faster.
 
-Reading SF1 `lineitem.parquet`, DuckDB on one thread is **1.8x to 3.1x** faster than this reader.
+DuckDB on one thread is **1.4x to 3.5x** faster than this engine on one, inside the PRD's goal of roughly 5x.
 
-The gap between them is the interesting part. Q6's filter keeps 1.9% of rows,
-so the kernel chain discards almost everything before the aggregate runs. Q1's
-keeps 98.5%, and every surviving row still needs a per-row hash probe that
-batching cannot remove. 12.4x is what vectorization buys on a selective scan;
-2.6x to 2.9x is what it buys when hashing dominates, in a join or a
-`GROUP BY`; Q12 and Q14 sit between, at 7.4x and 7.8x, because their filters
-drop most rows before a small join; 1.6x is what it buys on a sort, which is
-mostly moving and comparing data. With `LIMIT 10`, TopN runs that sort about
-265x faster than sorting everything.
+Reading 2 of 16 columns from the colfile takes 23.7 ms and 54 MB, against 404 ms and 398 MB for all 16.
 
-The tuned row engine interprets the expression tree once per row and boxes the
-intermediates, so neither figure is attributable to SIMD alone. Method,
-hardware and the rest of the caveats are in `docs/BENCHMARKS.md`.
+Sorted by ship date, zone maps let a one-month filter read 2 of 46 row groups, 23x faster than unsorted.
+
+The gap between the queries is the interesting part. Q6's filter keeps 1.9%
+of rows, so the kernel chain discards almost everything before the aggregate
+runs. Q1's keeps 98.6%, and every surviving row still needs a hash probe that
+batching cannot remove: JFR puts 48% of Q1's vector time in finding each row's
+group, most of it comparing the two string keys. 13.7x is what vectorization
+buys on a selective scan; 3.7x to 4x is what it buys when hashing dominates, in
+a join or a `GROUP BY`; Q14 sits between, at 8.3x, because its filter drops
+most rows before a small join; 1.9x is what it buys on a sort, which is mostly
+moving and comparing data. With `LIMIT 10`, TopN runs that sort 375x faster
+than sorting everything.
+
+The tuned row engine interprets the expression tree once per row, and 34% of
+its Q1 time is a map lookup per expression node per row, so these figures measure
+batching against a row interpreter, not SIMD alone. Method, hardware, all nine
+experiments and the rest of the caveats are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## Three execution engines, one plan
 
@@ -116,9 +123,9 @@ benchmark is about: the execution model.
 
 Speedups are reported against both row engines, not just the boxed one.
 
-**The optimizer, at scale factor 1** (`VECTOR`, from SQL): Q3 runs in 77.7 ms
-with every rule on and 3,894 ms with every rule off. Pushdown alone is worth
-5.8x on Q3 and 10.4x on Q14. Pruning cuts Q6's read from the colfile from
+**The optimizer, at scale factor 1** (`VECTOR`, from SQL): Q3 runs in 80.4 ms
+with every rule on and 3,782 ms with every rule off. Pushdown alone is worth
+4.7x on Q3 and 8.7x on Q14. Pruning cuts Q6's read from the colfile from
 398.1 MB to 72.5 MB. Details in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## Correctness approach
@@ -196,7 +203,7 @@ and says so.
 ## Testing
 
 ```
-mvn test                                  # all 6,155 tests, about 90 seconds
+mvn test                                  # all 6,156 tests, about 90 seconds
 mvn test -Dtest=EquivalenceMatrixTest     # 21 queries x 184 configs vs DuckDB
 mvn test -Dtest='*OracleTest'             # semantics pinned to DuckDB
 mvn test -Dtest='Tpch*Test'               # TPC-H Q1, Q3, Q6, Q12, Q14 at SF0.01
@@ -210,27 +217,19 @@ mvn test -Dtest='columnar.exec.parallel.*Test,Parallel*Test'  # threads and fail
 ```
 
 Every test generates its own data; only `demo.sh` and the benchmarks read
-`data/`. The benchmarks run from compiled classes:
+`data/`. One script regenerates every benchmark figure in this README and in
+`docs/BENCHMARKS.md`, charts and flame graphs included:
 
 ```
-mvn -q test-compile
-CP=target/classes:target/test-classes
-java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.Q6Benchmark data/sf0.1 8 15
-java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.Q1Benchmark data/sf0.1 10 21
-java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.Q3Benchmark data/sf0.1 8 15
-java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.Q12Q14Benchmark data/sf0.1 Q12 8 15
-java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.Q12Q14Benchmark data/sf0.1 Q14 8 15
-java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.SortBenchmark data/sf0.1 5 11
-java -Xms4g -Xmx4g -XX:+AlwaysPreTouch -cp $CP columnar.bench.SortBenchmark data/sf0.1 5 11 10
-java -Xms12g -Xmx12g -XX:+AlwaysPreTouch -cp $CP columnar.bench.OptimizerBenchmark data/sf1 5 9
-mvn -q dependency:build-classpath -Dmdep.outputFile=target/cp.txt -Dmdep.includeScope=test
-java -Xms8g -Xmx8g -XX:+AlwaysPreTouch -cp $CP:$(cat target/cp.txt) columnar.bench.ParquetBenchmark data/sf1/lineitem.parquet 5 9
-java -Xms12g -Xmx12g -XX:+AlwaysPreTouch -XX:+UseParallelGC -cp $CP:$(cat target/cp.txt) columnar.bench.ScalingBenchmark data/sf1 memory 5 9
-java -Xms8g -Xmx8g -XX:+AlwaysPreTouch -XX:+UseParallelGC -cp $CP:$(cat target/cp.txt) columnar.bench.ScalingBenchmark data/sf1 parquet 5 9
+./benchmarks/scripts/run_all.sh           # SF1, about 20 minutes, plugged in
+./benchmarks/scripts/run_all.sh --quick   # SF0.1, to check the script works
 ```
 
-Each prints the median, min and max per engine and refuses to print a speedup
-when the engines disagree. Method and caveats are in `docs/BENCHMARKS.md`.
+It records the hardware, JDK, flags and power source, then runs nine
+experiments: the three engines, batch sizes, column projection, encodings,
+zone maps, thread scaling with peak heap, DuckDB on the same queries, the
+Parquet scan, and JFR profiles of Q1. Every benchmark refuses to print a
+figure when engines, settings or thread counts disagree on the rows.
 
 ## Generating data
 
