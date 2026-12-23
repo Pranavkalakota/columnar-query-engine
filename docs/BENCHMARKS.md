@@ -181,6 +181,133 @@ zone maps off and on.
 - A filter on a column the data is not sorted by gets nothing from sorting.
 - The sorted file reads fewer bytes even with maps off, 60.1 MB against 72.5 MB for Q6, since sorted dates compress better.
 
+## E6: thread scaling, SF1
+
+`ScalingBenchmark` runs each query at 1, 2, 4 and 8 threads. Every thread
+count must return one thread's rows in one thread's order.
+
+In memory, `-Xms12g`:
+
+| Query | 1 thread | 2 | 4 | 8 |
+|---|---:|---:|---:|---:|
+| Q1 | 324.9 ms | 2.05x | **3.88x** | 7.81x, 41.6 ms |
+| Q3 | 83.4 ms | 1.79x | **3.00x** | 4.70x, 17.8 ms |
+| Q6 | 24.3 ms | 2.00x | **3.66x** | 6.55x, 3.7 ms |
+| Q12 | 100.9 ms | 1.93x | **3.63x** | 6.83x, 14.8 ms |
+| Q14 | 29.3 ms | 1.59x | **2.20x** | 2.78x, 10.5 ms |
+| `GROUP BY l_orderkey`, 1.5M groups | 191.4 ms | 1.28x | **1.51x** | 1.70x, 112.7 ms |
+| Sort, 0.9M rows | 191.2 ms | 1.55x | **1.83x** | 1.84x, 103.9 ms |
+| Top 100 of 6M | 7.4 ms | 1.48x | **2.64x** | 4.11x, 1.8 ms |
+
+From Parquet, 49 row groups, `-Xms8g`:
+
+| Query | 1 thread | 2 | 4 | 8 |
+|---|---:|---:|---:|---:|
+| Q1 | 535.3 ms | 1.95x | **3.72x** | 7.13x, 75.1 ms |
+| Q3 | 186.3 ms | 1.84x | **3.19x** | 5.00x, 37.3 ms |
+| Q6 | 109.7 ms | 1.94x | **3.66x** | 6.85x, 16.0 ms |
+| Q12 | 273.7 ms | 1.93x | **3.61x** | 6.40x, 42.8 ms |
+| Q14 | 134.2 ms | 1.85x | **3.12x** | 4.88x, 27.5 ms |
+| `GROUP BY l_orderkey`, 1.5M groups | 207.5 ms | 1.29x | **1.57x** | 1.79x, 116.2 ms |
+| Sort, 0.9M rows | 251.8 ms | 1.60x | **2.01x** | 2.06x, 122.3 ms |
+| Top 100 of 6M | 58.3 ms | 1.88x | **3.54x** | 6.41x, 9.1 ms |
+
+![Speedup over one thread](img/e6-scaling.png)
+
+- The PRD's goal was about 3x at 4 threads on scan-heavy queries: Q1, Q6 and Q12 reach 3.6x to 3.9x.
+- The large `GROUP BY` stops near 1.7x: 1.5M groups are merged on one thread.
+- The sort stops near 2x: its runs are merged on one thread.
+- Q14 in memory gains least of the TPC-H queries; its join table is built on one thread.
+- Each of these three has a step on one thread; that fits the curves, though it was not profiled.
+
+### Peak heap
+
+Heap growth over one run, measured in a separate pass with `-Xmn64m
+-XX:-UseTLAB` so little garbage is waiting. These are upper bounds.
+
+| Query | source | 1 thread | 2 | 4 | 8 |
+|---|---|---:|---:|---:|---:|
+| Q1, 4 groups | memory | 1 MB | 3 | 5 | 8 |
+| `GROUP BY`, 1.5M groups | memory | 278 MB | 438 | 461 | 484 |
+| Sort, 0.9M rows | memory | 112 MB | 140 | 145 | 145 |
+| Q1, 4 groups | Parquet | 55 MB | 221 | 560 | 630 |
+| `GROUP BY`, 1.5M groups | Parquet | 322 MB | 446 | 551 | 608 |
+
+- Private hash tables cost 1.7x the heap at 8 threads here, not 8x.
+- `lineitem` is ordered by order key, so workers rarely share a group; scattered keys would cost more.
+- From Parquet each worker also holds a decoded row group, which is most of Q1's growth.
+
+## E7: the same queries in DuckDB, SF1
+
+From the E6 run, DuckDB at one thread and at its default of 12:
+
+| Query | this engine, 1 | DuckDB, 1 | this engine, 8 | DuckDB, 12 |
+|---|---:|---:|---:|---:|
+| Q1, memory | 324.9 ms | 184.0 ms | 41.6 ms | 20.5 ms |
+| Q3, memory | 83.4 ms | 23.8 ms | 17.8 ms | 7.4 ms |
+| Q6, memory | 24.3 ms | 14.8 ms | 3.7 ms | 3.1 ms |
+| Q12, memory | 100.9 ms | 71.2 ms | 14.8 ms | 10.8 ms |
+| Q14, memory | 29.3 ms | 16.3 ms | 10.5 ms | 6.1 ms |
+| Q1, Parquet | 535.3 ms | 226.3 ms | 75.1 ms | 29.3 ms |
+| Q3, Parquet | 186.3 ms | 91.1 ms | 37.3 ms | 17.0 ms |
+| Q6, Parquet | 109.7 ms | 61.1 ms | 16.0 ms | 9.0 ms |
+| Q12, Parquet | 273.7 ms | 63.6 ms | 42.8 ms | 12.6 ms |
+| Q14, Parquet | 134.2 ms | 78.6 ms | 27.5 ms | 14.5 ms |
+
+- On one thread DuckDB is 1.4x to 3.5x faster in memory, and 1.7x to 4.3x from Parquet.
+- The PRD called within roughly 5x of DuckDB a good result; every query is inside it.
+- Q3 in memory is the widest gap, 3.5x; Q12 from Parquet is 4.3x.
+- With threads, DuckDB on 12 cores is 1.2x to 2.4x faster than this engine on 8 in memory.
+- DuckDB's times include fetching the result over JDBC; every result here is under 200 rows.
+
+## E8: Parquet scan against DuckDB's, SF1
+
+`ParquetBenchmark` reads DuckDB's SF1 `lineitem.parquet` (49 row groups,
+Snappy, 208.4 MB) with this reader and with DuckDB's, through the same SQL.
+
+| Workload | this reader | DuckDB, 1 thread | DuckDB, 12 threads | DuckDB 1 thread is |
+|---|---:|---:|---:|---:|
+| `sum(l_quantity)` | 25.3 ms | 11.3 ms | 3.4 ms | 2.2x faster |
+| `min` of all 16 columns | 1,400.2 ms | 464.5 ms | 57.0 ms | 3.0x faster |
+| TPC-H Q6 | 114.3 ms | 63.5 ms | 10.6 ms | 1.8x faster |
+| TPC-H Q1 | 545.5 ms | 225.4 ms | 32.0 ms | 2.4x faster |
+
+Decoding alone, with no operators above it:
+
+| Columns | median | rows/s | compressed MB/s |
+|---|---:|---:|---:|
+| all 16 | 537.6 ms | 11.2 M | 388 |
+| `l_quantity` | 20.5 ms | 293 M | 222 |
+
+- This table is one thread of this engine; E6 and E7 have the threaded numbers.
+- Strings are the bottleneck: a dictionary string is copied into every row it appears in.
+- DuckDB keeps dictionary vectors instead, as E4 shows would help here too.
+
+## Optimizer rules, SF1
+
+`OptimizerBenchmark` times each query on `VECTOR` with all rules on, all off,
+and each rule off alone.
+
+| Query | all on | all off | `fold` off | `pushdown` off | `buildside` off | `prune` off |
+|---|---:|---:|---:|---:|---:|---:|
+| Q1 | 316.8 ms | 312.8 | 310.8 | 311.5 | 311.4 | 310.7 |
+| Q3 | 80.4 ms | 3,781.5 | 78.5 | 374.5 | 180.7 | 128.9 |
+| Q6 | 23.5 ms | 23.3 | 23.4 | 23.2 | 23.3 | 23.2 |
+| Q12 | 101.4 ms | 1,537.9 | 101.7 | 358.4 | 101.5 | 114.9 |
+| Q14 | 28.0 ms | 1,200.8 | 27.1 | 244.4 | 27.6 | 68.3 |
+
+The same SQL over `lineitem.cqf`, whose scan reads every column unless pruned:
+
+| Query | prune on | prune off |
+|---|---:|---:|
+| Q6 | 48.9 ms, 72.5 MB | 412.8 ms, 398.1 MB |
+| Q1 | 401.4 ms, 90.5 MB | 681.5 ms, 398.1 MB |
+
+- Q3 with no rules is 47x slower: every join carries all columns of all rows.
+- Pushdown alone is worth 4.7x on Q3, 3.5x on Q12 and 8.7x on Q14.
+- Building from the smaller side is worth 2.2x on Q3, and pruning 1.6x on Q3 and 2.4x on Q14.
+- Q1 and Q6 read one table with every filter already on it, so no rule changes them.
+
 ## Scale check at SF1: correctness and memory, not speed
 
 `columnar.tpch.TpchScaleCheck` loads `customer`, `orders`, `lineitem` and
@@ -213,172 +340,6 @@ Results did not change: every query above still matches DuckDB.
 The timings that program prints are single unwarmed runs and are not quoted
 anywhere. The SF1 Q6 speedup above comes from the benchmark harness.
 
-## Columnar file: compression per column, SF1
-
-`columnar.storage.colfile.ColFileStats` writes `lineitem` as a colfile with the
-default 131,072-row groups (46 at SF1) and compares each column's stored bytes
-with what PLAIN would take. Every one of the 96,019,440 values was then read
-back and compared with the loaded table: all identical. Measured 2026-12-05.
-
-| column | type | PLAIN MB | stored MB | ratio | encoding |
-|---|---|---:|---:|---:|---|
-| l_orderkey | INT64 | 45.8 | 17.2 | 2.7x | RLE |
-| l_partkey | INT64 | 45.8 | 45.8 | 1.0x | PLAIN |
-| l_suppkey | INT64 | 45.8 | 15.0 | 3.1x | DICTIONARY |
-| l_linenumber | INT64 | 45.8 | 5.7 | 8.0x | DICTIONARY |
-| l_quantity | DOUBLE | 45.8 | 5.7 | 8.0x | DICTIONARY |
-| l_extendedprice | DOUBLE | 45.8 | 45.8 | 1.0x | PLAIN |
-| l_discount | DOUBLE | 45.8 | 5.7 | 8.0x | DICTIONARY |
-| l_tax | DOUBLE | 45.8 | 5.7 | 8.0x | DICTIONARY |
-| l_returnflag | VARCHAR | 28.6 | 5.7 | 5.0x | DICTIONARY |
-| l_linestatus | VARCHAR | 28.6 | 5.7 | 5.0x | DICTIONARY |
-| l_shipdate | DATE | 22.9 | 11.9 | 1.9x | DICTIONARY |
-| l_commitdate | DATE | 22.9 | 11.9 | 1.9x | DICTIONARY |
-| l_receiptdate | DATE | 22.9 | 11.9 | 1.9x | DICTIONARY |
-| l_shipinstruct | VARCHAR | 91.6 | 5.7 | 16.0x | DICTIONARY |
-| l_shipmode | VARCHAR | 47.4 | 5.7 | 8.3x | DICTIONARY |
-| l_comment | VARCHAR | 174.5 | 174.5 | 1.0x | PLAIN |
-| **all columns** | | **805.7** | **379.7** | **2.1x** | |
-
-The file is 379 MB against 732 MB of `.tbl` text, written in 3.3 s.
-
-- Columns with at most 256 distinct values cost one byte a row, hence the flat 8.0x on 8-byte types.
-- Dates have more than 256 distinct values per row group, so codes take two bytes: 1.9x on 4-byte values.
-- `l_orderkey` is sorted with about four rows per order, which is where RLE wins.
-- `l_partkey` has more distinct values per row group than a dictionary allows at SF1, so it falls back to PLAIN.
-- `l_comment` and `l_extendedprice` are nearly unique and stay PLAIN; only a general-purpose codec (LZ4, P2) would shrink them.
-
-### Q6 bytes read from that file
-
-- Q6 names 4 of 16 columns and reads 69.1 of 379.7 MB, 5.5x less. Measured 2026-12-07.
-- Zone maps skip 0 of 46 row groups, since `lineitem` is not sorted by ship date.
-- This counts bytes read, not time.
-
-## Optimizer rules, scale factor 1
-
-`columnar.bench.OptimizerBenchmark` binds each TPC-H query from its SQL text
-and times it on `VECTOR` with all rules on, all off, and each rule off alone.
-5 warmups, 9 measured runs, `-Xms12g -Xmx12g`, Apple M4 Pro, measured
-2026-12-15. It refuses to print unless every setting returns the same rows.
-
-| Query | all on | all off | `fold` off | `pushdown` off | `buildside` off | `prune` off |
-|---|---:|---:|---:|---:|---:|---:|
-| Q1 | 315.2 ms | 316.0 | 315.5 | 316.0 | 316.2 | 316.8 |
-| Q3 | 77.7 ms | 3,894.4 | 81.6 | 449.9 | 183.7 | 164.1 |
-| Q6 | 22.8 ms | 23.3 | 23.2 | 22.8 | 22.8 | 22.5 |
-| Q12 | 98.7 ms | 1,649.5 | 94.3 | 438.4 | 94.7 | 110.3 |
-| Q14 | 28.6 ms | 1,546.5 | 27.5 | 297.6 | 27.0 | 80.9 |
-
-- Q3 with no rules is 50x slower: every join carries all columns of all rows.
-- Pushdown is worth 5.8x on Q3, 4.4x on Q12 and 10.4x on Q14.
-- Building from the smaller side is worth 2.4x on Q3: SQL lists customer first, so unswapped it builds the orders.
-- Pruning is worth 2.1x on Q3 and 2.8x on Q14, from copying fewer columns through joins.
-- Q1 and Q6 read one table with every filter already on it, so no rule changes them.
-- Q12's and Q14's `fold` and `buildside` columns run the same plan as all on; the 4-6% is run-to-run spread.
-
-### Pruning, measured in bytes, from the colfile
-
-The same SQL over `lineitem.cqf`, whose scan reads every column unless pruned:
-
-| Query | prune on | prune off |
-|---|---:|---:|
-| Q6 | 66.6 ms, 72.5 MB | 565.5 ms, 398.1 MB |
-| Q1 | 466.1 ms, 90.5 MB | 858.8 ms, 398.1 MB |
-
-- Q6 reads 5.5x fewer bytes and runs 8.5x faster.
-- These are warm-cache numbers: the file was read just before, so the OS cache holds it.
-
-## Parquet scan against DuckDB, scale factor 1
-
-`columnar.bench.ParquetBenchmark` reads DuckDB's SF1 `lineitem.parquet`
-(6,001,215 rows, 49 row groups, Snappy, 209.9 MB) with this reader and with
-DuckDB's, through the same SQL. 5 warmups, 9 measured runs, `-Xms8g -Xmx8g`,
-Apple M4 Pro, hot cache, measured 2026-12-17. It refuses to print unless both
-return the same rows.
-
-| Workload | this reader | DuckDB, 1 thread | DuckDB, 12 threads | DuckDB 1 thread is |
-|---|---:|---:|---:|---:|
-| `sum(l_quantity)` | 22.3 ms | 8.6 ms | 3.7 ms | 2.6x faster |
-| `min` of all 16 columns | 1,323.5 ms | 425.5 ms | 53.5 ms | 3.1x faster |
-| TPC-H Q6 | 108.6 ms | 59.4 ms | 9.3 ms | 1.8x faster |
-| TPC-H Q1 | 505.3 ms | 218.3 ms | 30.0 ms | 2.3x faster |
-
-Decoding alone, with no operators above it:
-
-| Columns | median | rows/s | compressed MB/s |
-|---|---:|---:|---:|
-| all 16 | 772.9 ms | 7.8 M | 270 |
-| `l_quantity` | 20.8 ms | 288 M | 218 |
-
-- Against single-threaded DuckDB this is 1.8x to 3.1x slower, inside the PRD's "within roughly 5x".
-- Against DuckDB on all 12 cores it is 6x to 25x slower; this table is one thread; see thread scaling below.
-- Strings are the bottleneck: `l_comment` alone takes 108 ms of the 509 ms its columns take one by one.
-- A dictionary string is copied into every row it appears in; DuckDB keeps dictionary vectors.
-- All 16 columns together take 773 ms against 509 ms one at a time; the gap is allocation and GC.
-- Q6 reads 4 of 16 columns and skips no row group: `lineitem` is not sorted by ship date.
-
-## Thread scaling, scale factor 1
-
-`columnar.bench.ScalingBenchmark` runs the same SQL at 1, 2, 4 and 8 threads,
-then in DuckDB with one thread and with its default of 12. 5 warmups, 9
-measured runs, `-XX:+AlwaysPreTouch -XX:+UseParallelGC`, Apple M4 Pro (8
-performance and 4 efficiency cores), hot cache, measured 2026-12-18. It refuses
-to print unless every thread count returns the same rows in the same order.
-
-In memory, `-Xms12g -Xmx12g`:
-
-| Query | 1 thread | 2 | 4 | 8 | DuckDB, 1 | DuckDB, 12 |
-|---|---:|---:|---:|---:|---:|---:|
-| Q1 | 308.1 ms | 1.93x | **3.80x** | 7.41x, 41.6 ms | 176.4 ms | 20.3 ms |
-| Q3 | 81.9 ms | 1.81x | **3.06x** | 4.71x, 17.4 ms | 22.3 ms | 7.3 ms |
-| Q6 | 22.4 ms | 2.00x | **3.53x** | 6.07x, 3.7 ms | 14.3 ms | 3.3 ms |
-| Q12 | 94.8 ms | 1.89x | **3.59x** | 6.61x, 14.4 ms | 69.7 ms | 10.9 ms |
-| Q14 | 27.2 ms | 1.55x | **2.11x** | 2.58x, 10.6 ms | 15.7 ms | 6.0 ms |
-| `GROUP BY`, 1.5M keys | 194.1 ms | 1.37x | **1.60x** | 1.74x, 111.6 ms | | |
-| Sort, 0.9M rows | 204.3 ms | 1.67x | **2.00x** | 2.03x, 100.5 ms | | |
-| Top 100 of 6M | 7.2 ms | 1.53x | **2.28x** | 4.31x, 1.7 ms | | |
-
-From Parquet, 49 row groups, `-Xms8g -Xmx8g`:
-
-| Query | 1 thread | 2 | 4 | 8 | DuckDB, 1 | DuckDB, 12 |
-|---|---:|---:|---:|---:|---:|---:|
-| Q1 | 512.9 ms | 1.94x | **3.69x** | 6.91x, 74.2 ms | 230.8 ms | 30.0 ms |
-| Q3 | 189.5 ms | 1.85x | **3.20x** | 4.97x, 38.2 ms | 91.5 ms | 17.7 ms |
-| Q6 | 109.4 ms | 1.95x | **3.70x** | 6.85x, 16.0 ms | 61.3 ms | 9.0 ms |
-| Q12 | 270.0 ms | 1.92x | **3.61x** | 6.38x, 42.3 ms | 61.7 ms | 11.7 ms |
-| Q14 | 130.3 ms | 1.81x | **3.03x** | 4.74x, 27.5 ms | 78.8 ms | 14.5 ms |
-| `GROUP BY`, 1.5M keys | 209.3 ms | 1.31x | **1.58x** | 1.59x, 131.5 ms | | |
-| Sort, 0.9M rows | 250.1 ms | 1.60x | **2.01x** | 2.09x, 119.8 ms | | |
-| Top 100 of 6M | 58.2 ms | 1.91x | **3.58x** | 6.50x, 9.0 ms | | |
-
-- Scans with small results scale best: Q1 and Q6 reach 3.5x to 3.8x at 4 threads.
-- The large `GROUP BY` stalls at 1.6x to 1.7x: 1.5M groups are merged on one thread.
-- The sort stalls at 2x: its runs are merged on one thread.
-- Q14 in memory gains least of the TPC-H queries; its join table is built on one thread.
-- On one thread DuckDB is 1.4x to 3.7x faster in memory and 1.7x to 4.4x from Parquet.
-- This engine's 8 threads against DuckDB's 12: DuckDB is 1.1x to 2.4x faster in memory, 1.8x to 3.6x from Parquet.
-- The last three rows have no DuckDB time, because fetching large results over JDBC would dominate it.
-- A first Parquet run gave Q1 2.5x at 4 threads with a wide spread; three reruns and the run above gave 3.7x.
-- Garbage collection was not the cause: young pauses totalled 28 ms over a whole Q1 benchmark.
-
-### Peak heap
-
-Heap growth over one query, from the same benchmark with `-Xmn64m
--XX:-UseTLAB`, so at most a small young generation of garbage is waiting:
-
-| Query | source | 1 thread | 2 | 4 | 8 |
-|---|---|---:|---:|---:|---:|
-| Q1, 4 groups | memory | 1 MB | 3 | 5 | 7 |
-| `GROUP BY`, 1.5M keys | memory | 270 MB | 425 | 463 | 487 |
-| Sort, 0.9M rows | memory | 112 MB | 144 | 144 | 143 |
-| Q1, 4 groups | Parquet | 55 MB | 272 | 545 | 615 |
-| `GROUP BY`, 1.5M keys | Parquet | 322 MB | 458 | 560 | 620 |
-
-- Private hash tables cost 1.8x the heap at 8 threads here, not 8x.
-- `lineitem` is ordered by order key, so workers rarely share a group; scattered keys would cost more.
-- From Parquet each worker also holds one decoded row group, which is most of Q1's growth.
-- These are upper bounds: garbage promoted out of the young generation still counts.
-
 ## What this does and does not show
 
 It shows what **batch-at-a-time execution with compiled kernels** buys over a
@@ -386,17 +347,18 @@ row-at-a-time interpreter reading the same columnar storage. The plan, the
 data and the predicate are identical; only the execution model changes.
 
 Neither figure is attributable to SIMD alone. `ROW_TUNED` walks the expression
-tree once per row and boxes every intermediate value the interpreter produces,
-so the gap also includes the interpretation and allocation that batching
-removes. Separating those two effects would need a fourth engine that compiles
-per-row code, which does not exist here. "12.4x from vectorized execution over
-a row-at-a-time interpreter" is what was measured; "12x from vectorization"
-would overstate it.
+tree once per row, boxes intermediate values, and resolves bindings through a
+map on every row, so the gap also includes interpretation and allocation that
+batching removes. Separating those effects would need a fourth engine that
+compiles per-row code, which does not exist here. "13.7x from vectorized
+execution over a row-at-a-time interpreter" is what was measured; "13.7x from
+vectorization" would overstate it.
 
 Two more things help the vectorized engine on Q6, and are worth naming:
 
 - Selections narrow in place; a filter never copies a column.
 - `lineitem` has no nulls, so every kernel takes its no-null fast path.
 
-Not yet measured: any SF1 speedup other than Q6, cold cache,
-outer or semi joins, or a sort or join build side large enough to need spilling.
+Not measured: cold cache, SF10, outer or semi joins, or a sort or join build
+side large enough to need spilling. There are no JMH microbenchmarks of single
+kernels; every figure is a whole query through the `Engine`.
