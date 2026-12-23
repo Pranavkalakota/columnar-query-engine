@@ -1,0 +1,264 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="431" viewBox="0 0 1200 431" font-family="Helvetica, Arial, sans-serif" font-size="11">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="0" y="18" font-size="15" fill="#191919">TPC-H Q1 on ROW_TUNED, SF1, one thread</text>
+<rect x="0" y="26" width="10" height="10" rx="2" fill="#257de0"/><text x="14" y="35" fill="#666666">vector operators</text>
+<rect x="190" y="26" width="10" height="10" rx="2" fill="#f47230"/><text x="204" y="35" fill="#666666">row operators</text>
+<rect x="380" y="26" width="10" height="10" rx="2" fill="#f2a600"/><text x="394" y="35" fill="#666666">row expressions</text>
+<rect x="570" y="26" width="10" height="10" rx="2" fill="#00b894"/><text x="584" y="35" fill="#666666">other engine code</text>
+<rect x="760" y="26" width="10" height="10" rx="2" fill="#b8b8b8"/><text x="774" y="35" fill="#666666">JDK</text>
+<g><title>all: 2221 samples, 100.0%</title><rect x="0.00" y="384" width="1199.00" height="15" rx="2" fill="#dddddd"/>
+<text x="3.00" y="395" fill="#191919">all</text>
+</g>
+<g><title>columnar.bench.ProfileTarget.main: 2221 samples, 100.0%</title><rect x="0.00" y="367" width="1199.00" height="15" rx="2" fill="#00b894"/>
+<text x="3.00" y="378" fill="#191919">ProfileTarget.main</text>
+</g>
+<g><title>columnar.Engine.execute: 2221 samples, 100.0%</title><rect x="0.00" y="350" width="1199.00" height="15" rx="2" fill="#00b894"/>
+<text x="3.00" y="361" fill="#191919">Engine.execute</text>
+</g>
+<g><title>columnar.Engine.drain: 2218 samples, 99.9%</title><rect x="0.00" y="333" width="1197.38" height="15" rx="2" fill="#00b894"/>
+<text x="3.00" y="344" fill="#191919">Engine.drain</text>
+</g>
+<g><title>columnar.exec.row.RowSelect.next: 2218 samples, 99.9%</title><rect x="0.00" y="316" width="1197.38" height="15" rx="2" fill="#f47230"/>
+<text x="3.00" y="327" fill="#191919">RowSelect.next</text>
+</g>
+<g><title>columnar.exec.row.RowSort.next: 2218 samples, 99.9%</title><rect x="0.00" y="299" width="1197.38" height="15" rx="2" fill="#f47230"/>
+<text x="3.00" y="310" fill="#191919">RowSort.next</text>
+</g>
+<g><title>columnar.exec.row.RowSort.drain: 2218 samples, 99.9%</title><rect x="0.00" y="282" width="1197.38" height="15" rx="2" fill="#f47230"/>
+<text x="3.00" y="293" fill="#191919">RowSort.drain</text>
+</g>
+<g><title>columnar.exec.row.RowSelect.next: 2218 samples, 99.9%</title><rect x="0.00" y="265" width="1197.38" height="15" rx="2" fill="#f47230"/>
+<text x="3.00" y="276" fill="#191919">RowSelect.next</text>
+</g>
+<g><title>columnar.exec.row.RowGroupedAggregate.next: 2218 samples, 99.9%</title><rect x="0.00" y="248" width="1197.38" height="15" rx="2" fill="#f47230"/>
+<text x="3.00" y="259" fill="#191919">RowGroupedAggregate.next</text>
+</g>
+<g><title>columnar.exec.row.RowFilter.next: 4 samples, 0.2%</title><rect x="0.00" y="231" width="1.16" height="15" rx="2" fill="#f47230"/>
+</g>
+<g><title>columnar.expr.RowEvaluator.evaluate: 4 samples, 0.2%</title><rect x="0.00" y="214" width="1.16" height="15" rx="2" fill="#f2a600"/>
+</g>
+<g><title>columnar.expr.RowEvaluator.eval: 4 samples, 0.2%</title><rect x="0.00" y="197" width="1.16" height="15" rx="2" fill="#f2a600"/>
+</g>
+<g><title>java.util.IdentityHashMap.get: 4 samples, 0.2%</title><rect x="0.00" y="180" width="1.16" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>columnar.exec.row.RowGroupedAggregate.drain: 2214 samples, 99.7%</title><rect x="2.16" y="231" width="1195.22" height="15" rx="2" fill="#f47230"/>
+<text x="5.16" y="242" fill="#191919">RowGroupedAggregate.drain</text>
+</g>
+<g><title>columnar.exec.agg.Accumulator$Average.accept: 11 samples, 0.5%</title><rect x="2.16" y="214" width="4.94" height="15" rx="2" fill="#00b894"/>
+</g>
+<g><title>columnar.exec.agg.Accumulator$DoubleSum.accept: 9 samples, 0.4%</title><rect x="8.10" y="214" width="3.86" height="15" rx="2" fill="#00b894"/>
+</g>
+<g><title>columnar.exec.row.RowFilter.next: 256 samples, 11.5%</title><rect x="12.97" y="214" width="137.32" height="15" rx="2" fill="#f47230"/>
+<text x="15.97" y="225" fill="#191919">RowFilter.next</text>
+</g>
+<g><title>columnar.expr.RowEvaluator.evaluate: 215 samples, 9.7%</title><rect x="12.97" y="197" width="115.16" height="15" rx="2" fill="#f2a600"/>
+<text x="15.97" y="208" fill="#191919">RowEvaluator.ev..</text>
+</g>
+<g><title>columnar.expr.RowEvaluator.eval: 215 samples, 9.7%</title><rect x="12.97" y="180" width="115.16" height="15" rx="2" fill="#f2a600"/>
+<text x="15.97" y="191" fill="#191919">RowEvaluator.eval</text>
+</g>
+<g><title>columnar.expr.RowEvaluator.evalBinary: 108 samples, 4.9%</title><rect x="12.97" y="163" width="57.35" height="15" rx="2" fill="#f2a600"/>
+<text x="15.97" y="174" fill="#191919">RowEva..</text>
+</g>
+<g><title>columnar.expr.BinaryOp.isComparison: 1 samples, 0.0%</title><rect x="12.97" y="146" width="0.50" height="15" rx="2" fill="#f2a600"/>
+</g>
+<g><title>columnar.expr.RowEvaluator.compare: 12 samples, 0.5%</title><rect x="13.51" y="146" width="5.48" height="15" rx="2" fill="#f2a600"/>
+</g>
+<g><title>columnar.expr.RowEvaluator.eval: 28 samples, 1.3%</title><rect x="19.99" y="146" width="14.13" height="15" rx="2" fill="#f2a600"/>
+</g>
+<g><title>columnar.expr.RowEvaluator.read: 4 samples, 0.2%</title><rect x="19.99" y="129" width="1.16" height="15" rx="2" fill="#f2a600"/>
+</g>
+<g><title>columnar.exec.row.RowSelect$View.getDouble: 4 samples, 0.2%</title><rect x="19.99" y="112" width="1.16" height="15" rx="2" fill="#f47230"/>
+</g>
+<g><title>columnar.exec.row.ObjectRow.getDouble: 4 samples, 0.2%</title><rect x="19.99" y="95" width="1.16" height="15" rx="2" fill="#f47230"/>
+</g>
+<g><title>java.util.IdentityHashMap.get: 2 samples, 0.1%</title><rect x="22.15" y="129" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>columnar.expr.RowEvaluator.read: 20 samples, 0.9%</title><rect x="71.32" y="163" width="9.81" height="15" rx="2" fill="#f2a600"/>
+</g>
+<g><title>columnar.exec.row.RowSelect$View.getDouble: 20 samples, 0.9%</title><rect x="71.32" y="146" width="9.81" height="15" rx="2" fill="#f47230"/>
+</g>
+<g><title>columnar.exec.row.ObjectRow.getDouble: 20 samples, 0.9%</title><rect x="71.32" y="129" width="9.81" height="15" rx="2" fill="#f47230"/>
+</g>
+<g><title>java.util.IdentityHashMap.get: 28 samples, 1.3%</title><rect x="82.13" y="163" width="14.13" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>columnar.exec.row.RowValues.read: 352 samples, 15.8%</title><rect x="151.28" y="214" width="189.18" height="15" rx="2" fill="#f47230"/>
+<text x="154.28" y="225" fill="#191919">RowValues.read</text>
+</g>
+<g><title>columnar.exec.row.RowSelect$View.getString: 251 samples, 11.3%</title><rect x="151.28" y="197" width="134.61" height="15" rx="2" fill="#f47230"/>
+<text x="154.28" y="208" fill="#191919">RowSelect$View.get..</text>
+</g>
+<g><title>columnar.exec.row.BatchRow.getString: 251 samples, 11.3%</title><rect x="151.28" y="180" width="134.61" height="15" rx="2" fill="#f47230"/>
+<text x="154.28" y="191" fill="#191919">BatchRow.getString</text>
+</g>
+<g><title>columnar.vector.StringVector.getString: 251 samples, 11.3%</title><rect x="151.28" y="163" width="134.61" height="15" rx="2" fill="#00b894"/>
+<text x="154.28" y="174" fill="#191919">StringVector.getSt..</text>
+</g>
+<g><title>java.lang.String.&lt;init&gt;: 251 samples, 11.3%</title><rect x="151.28" y="146" width="134.61" height="15" rx="2" fill="#b8b8b8"/>
+<text x="154.28" y="157" fill="#191919">String.&lt;init&gt;</text>
+</g>
+<g><title>java.lang.String.&lt;init&gt;: 70 samples, 3.2%</title><rect x="151.28" y="129" width="36.82" height="15" rx="2" fill="#b8b8b8"/>
+<text x="154.28" y="140" fill="#191919">St..</text>
+</g>
+<g><title>java.util.Arrays.copyOfRange: 70 samples, 3.2%</title><rect x="151.28" y="112" width="36.82" height="15" rx="2" fill="#b8b8b8"/>
+<text x="154.28" y="123" fill="#191919">Ar..</text>
+</g>
+<g><title>java.util.Arrays.copyOfRangeByte: 70 samples, 3.2%</title><rect x="151.28" y="95" width="36.82" height="15" rx="2" fill="#b8b8b8"/>
+<text x="154.28" y="106" fill="#191919">Ar..</text>
+</g>
+<g><title>columnar.expr.RowEvaluator.eval: 9 samples, 0.4%</title><rect x="341.47" y="214" width="3.86" height="15" rx="2" fill="#f2a600"/>
+</g>
+<g><title>java.util.IdentityHashMap.get: 9 samples, 0.4%</title><rect x="341.47" y="197" width="3.86" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>columnar.expr.RowEvaluator.evaluate: 1212 samples, 54.6%</title><rect x="346.33" y="214" width="653.84" height="15" rx="2" fill="#f2a600"/>
+<text x="349.33" y="225" fill="#191919">RowEvaluator.evaluate</text>
+</g>
+<g><title>columnar.expr.RowEvaluator.eval: 1206 samples, 54.3%</title><rect x="346.33" y="197" width="650.60" height="15" rx="2" fill="#f2a600"/>
+<text x="349.33" y="208" fill="#191919">RowEvaluator.eval</text>
+</g>
+<g><title>columnar.expr.RowEvaluator.evalBinary: 443 samples, 19.9%</title><rect x="346.33" y="180" width="238.35" height="15" rx="2" fill="#f2a600"/>
+<text x="349.33" y="191" fill="#191919">RowEvaluator.evalBinary</text>
+</g>
+<g><title>columnar.expr.RowEvaluator.eval: 385 samples, 17.3%</title><rect x="346.33" y="163" width="207.01" height="15" rx="2" fill="#f2a600"/>
+<text x="349.33" y="174" fill="#191919">RowEvaluator.eval</text>
+</g>
+<g><title>columnar.expr.RowEvaluator.evalBinary: 385 samples, 17.3%</title><rect x="346.33" y="146" width="207.01" height="15" rx="2" fill="#f2a600"/>
+<text x="349.33" y="157" fill="#191919">RowEvaluator.evalBinary</text>
+</g>
+<g><title>columnar.expr.RowEvaluator.eval: 310 samples, 14.0%</title><rect x="346.33" y="129" width="166.49" height="15" rx="2" fill="#f2a600"/>
+<text x="349.33" y="140" fill="#191919">RowEvaluator.eval</text>
+</g>
+<g><title>columnar.expr.RowEvaluator.evalBinary: 58 samples, 2.6%</title><rect x="346.33" y="112" width="30.34" height="15" rx="2" fill="#f2a600"/>
+</g>
+<g><title>columnar.expr.RowEvaluator.eval: 1 samples, 0.0%</title><rect x="346.33" y="95" width="0.50" height="15" rx="2" fill="#f2a600"/>
+</g>
+<g><title>columnar.expr.RowEvaluator.evalBinary: 1 samples, 0.0%</title><rect x="346.33" y="78" width="0.50" height="15" rx="2" fill="#f2a600"/>
+</g>
+<g><title>java.util.IdentityHashMap.get: 1 samples, 0.0%</title><rect x="346.87" y="95" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.lang.invoke.LambdaForm$MH.0x000000d001017c00.linkToTargetMethod: 1 samples, 0.0%</title><rect x="377.67" y="112" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.lang.invoke.LambdaForm$MH.0x000000d001017400.invoke: 1 samples, 0.0%</title><rect x="377.67" y="95" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.lang.invoke.LambdaForm$MH.0x000000d00102a400.delegate: 1 samples, 0.0%</title><rect x="377.67" y="78" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.lang.invoke.LambdaForm$MH.0x000000d00102a000.tableSwitch: 1 samples, 0.0%</title><rect x="377.67" y="61" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.lang.invoke.LambdaForm$MH.0x000000d001011800.invoke: 1 samples, 0.0%</title><rect x="377.67" y="44" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.IdentityHashMap.get: 251 samples, 11.3%</title><rect x="378.21" y="112" width="134.61" height="15" rx="2" fill="#b8b8b8"/>
+<text x="381.21" y="123" fill="#191919">IdentityHashMap.get</text>
+</g>
+<g><title>java.util.IdentityHashMap.get: 3 samples, 0.1%</title><rect x="513.82" y="129" width="0.62" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.IdentityHashMap.get: 4 samples, 0.2%</title><rect x="554.34" y="163" width="1.16" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.IdentityHashMap.hash: 4 samples, 0.2%</title><rect x="554.34" y="146" width="1.16" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>columnar.expr.RowEvaluator.read: 304 samples, 13.7%</title><rect x="585.68" y="180" width="163.25" height="15" rx="2" fill="#f2a600"/>
+<text x="588.68" y="191" fill="#191919">RowEvaluator.read</text>
+</g>
+<g><title>columnar.exec.row.RowSelect$View.getDouble: 304 samples, 13.7%</title><rect x="585.68" y="163" width="163.25" height="15" rx="2" fill="#f47230"/>
+<text x="588.68" y="174" fill="#191919">RowSelect$View.getDouble</text>
+</g>
+<g><title>columnar.exec.row.ObjectRow.getDouble: 304 samples, 13.7%</title><rect x="585.68" y="146" width="163.25" height="15" rx="2" fill="#f47230"/>
+<text x="588.68" y="157" fill="#191919">ObjectRow.getDouble</text>
+</g>
+<g><title>java.util.IdentityHashMap.get: 459 samples, 20.7%</title><rect x="749.93" y="180" width="247.00" height="15" rx="2" fill="#b8b8b8"/>
+<text x="752.93" y="191" fill="#191919">IdentityHashMap.get</text>
+</g>
+<g><title>java.util.ArrayList.add: 2 samples, 0.1%</title><rect x="1001.17" y="214" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.ArrayList.add: 2 samples, 0.1%</title><rect x="1001.17" y="197" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.ArrayList.grow: 2 samples, 0.1%</title><rect x="1001.17" y="180" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.ArrayList.grow: 2 samples, 0.1%</title><rect x="1001.17" y="163" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.HashMap.computeIfAbsent: 222 samples, 10.0%</title><rect x="1002.25" y="214" width="118.95" height="15" rx="2" fill="#b8b8b8"/>
+<text x="1005.25" y="225" fill="#191919">HashMap.compute..</text>
+</g>
+<g><title>java.util.ArrayList.equals: 177 samples, 8.0%</title><rect x="1002.25" y="197" width="94.63" height="15" rx="2" fill="#b8b8b8"/>
+<text x="1005.25" y="208" fill="#191919">ArrayList.eq..</text>
+</g>
+<g><title>java.util.ArrayList.equalsArrayList: 177 samples, 8.0%</title><rect x="1002.25" y="180" width="94.63" height="15" rx="2" fill="#b8b8b8"/>
+<text x="1005.25" y="191" fill="#191919">ArrayList.eq..</text>
+</g>
+<g><title>java.util.Objects.equals: 177 samples, 8.0%</title><rect x="1002.25" y="163" width="94.63" height="15" rx="2" fill="#b8b8b8"/>
+<text x="1005.25" y="174" fill="#191919">Objects.equals</text>
+</g>
+<g><title>java.util.HashMap.hash: 45 samples, 2.0%</title><rect x="1097.88" y="197" width="23.31" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.ArrayList.hashCode: 44 samples, 2.0%</title><rect x="1097.88" y="180" width="22.77" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.ArrayList.hashCodeRange: 44 samples, 2.0%</title><rect x="1097.88" y="163" width="22.77" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.lang.String.hashCode: 32 samples, 1.4%</title><rect x="1097.88" y="146" width="16.29" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.lang.StringLatin1.hashCode: 8 samples, 0.4%</title><rect x="1097.88" y="129" width="3.32" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>columnar.Engine.rowPlan: 3 samples, 0.1%</title><rect x="1198.38" y="333" width="0.62" height="15" rx="2" fill="#00b894"/>
+</g>
+<g><title>columnar.plan.optimizer.Optimizer.optimize: 3 samples, 0.1%</title><rect x="1198.38" y="316" width="0.62" height="15" rx="2" fill="#00b894"/>
+</g>
+<g><title>columnar.plan.optimizer.ColumnPruning.apply: 3 samples, 0.1%</title><rect x="1198.38" y="299" width="0.62" height="15" rx="2" fill="#00b894"/>
+</g>
+<g><title>columnar.plan.Plan$Project.schema: 1 samples, 0.0%</title><rect x="1198.38" y="282" width="0.50" height="15" rx="2" fill="#00b894"/>
+</g>
+<g><title>columnar.plan.Plan$Sort.schema: 1 samples, 0.0%</title><rect x="1198.38" y="265" width="0.50" height="15" rx="2" fill="#00b894"/>
+</g>
+<g><title>columnar.plan.Plan$Project.schema: 1 samples, 0.0%</title><rect x="1198.38" y="248" width="0.50" height="15" rx="2" fill="#00b894"/>
+</g>
+<g><title>columnar.types.Schema.of: 1 samples, 0.0%</title><rect x="1198.38" y="231" width="0.50" height="15" rx="2" fill="#00b894"/>
+</g>
+<g><title>java.util.HashMap.computeIfAbsent: 1 samples, 0.0%</title><rect x="1198.38" y="214" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.ArrayList.equals: 1 samples, 0.0%</title><rect x="1198.38" y="197" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.ArrayList.equalsArrayList: 1 samples, 0.0%</title><rect x="1198.38" y="180" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.Objects.equals: 1 samples, 0.0%</title><rect x="1198.38" y="163" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>columnar.plan.optimizer.ColumnPruning.prune: 2 samples, 0.1%</title><rect x="1198.92" y="282" width="0.50" height="15" rx="2" fill="#00b894"/>
+</g>
+<g><title>columnar.plan.optimizer.ColumnPruning.project: 2 samples, 0.1%</title><rect x="1198.92" y="265" width="0.50" height="15" rx="2" fill="#00b894"/>
+</g>
+<g><title>columnar.plan.optimizer.ColumnPruning.prune: 2 samples, 0.1%</title><rect x="1198.92" y="248" width="0.50" height="15" rx="2" fill="#00b894"/>
+</g>
+<g><title>columnar.plan.optimizer.ColumnPruning.prune: 1 samples, 0.0%</title><rect x="1198.92" y="231" width="0.50" height="15" rx="2" fill="#00b894"/>
+</g>
+<g><title>columnar.plan.optimizer.ColumnPruning.project: 1 samples, 0.0%</title><rect x="1198.92" y="214" width="0.50" height="15" rx="2" fill="#00b894"/>
+</g>
+<g><title>columnar.plan.optimizer.Exprs.columns: 1 samples, 0.0%</title><rect x="1198.92" y="197" width="0.50" height="15" rx="2" fill="#00b894"/>
+</g>
+<g><title>columnar.plan.optimizer.Exprs.collect: 1 samples, 0.0%</title><rect x="1198.92" y="180" width="0.50" height="15" rx="2" fill="#00b894"/>
+</g>
+<g><title>java.lang.invoke.LambdaForm$MH.0x000000d001017c00.linkToTargetMethod: 1 samples, 0.0%</title><rect x="1198.92" y="163" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.lang.invoke.LambdaForm$MH.0x000000d001017400.invoke: 1 samples, 0.0%</title><rect x="1198.92" y="146" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.lang.invoke.LambdaForm$MH.0x000000d00102a400.delegate: 1 samples, 0.0%</title><rect x="1198.92" y="129" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.lang.invoke.LambdaForm$MH.0x000000d00102a000.tableSwitch: 1 samples, 0.0%</title><rect x="1198.92" y="112" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.lang.invoke.LambdaForm$MH.0x000000d001011800.invoke: 1 samples, 0.0%</title><rect x="1198.92" y="95" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.stream.ReferencePipeline.forEach: 1 samples, 0.0%</title><rect x="1199.46" y="231" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.stream.AbstractPipeline.evaluate: 1 samples, 0.0%</title><rect x="1199.46" y="214" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.stream.ForEachOps$ForEachOp$OfRef.evaluateSequential: 1 samples, 0.0%</title><rect x="1199.46" y="197" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.stream.ForEachOps$ForEachOp.evaluateSequential: 1 samples, 0.0%</title><rect x="1199.46" y="180" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.stream.AbstractPipeline.wrapAndCopyInto: 1 samples, 0.0%</title><rect x="1199.46" y="163" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.stream.AbstractPipeline.copyInto: 1 samples, 0.0%</title><rect x="1199.46" y="146" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.Spliterator.getExactSizeIfKnown: 1 samples, 0.0%</title><rect x="1199.46" y="129" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.AbstractList$RandomAccessSpliterator.estimateSize: 1 samples, 0.0%</title><rect x="1199.46" y="112" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<g><title>java.util.AbstractList$RandomAccessSpliterator.getFence: 1 samples, 0.0%</title><rect x="1199.46" y="95" width="0.50" height="15" rx="2" fill="#b8b8b8"/>
+</g>
+<text x="0" y="423" fill="#666666">2221 samples of the main thread; width is time, bottom is the caller</text></svg>
