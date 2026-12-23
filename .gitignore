@@ -7,5 +7,5 @@ data/
 *.iml
 .vscode/
 .DS_Store
-benchmarks/results/
+benchmarks/results*/
 .jqwik-database
