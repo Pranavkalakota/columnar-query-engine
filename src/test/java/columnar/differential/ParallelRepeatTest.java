@@ -58,7 +58,7 @@ class ParallelRepeatTest {
 
     static Stream<String> queries() {
         return Stream.of(TpchPlans.Q1_SQL, TpchPlans.Q3_SQL, TpchPlans.Q3_GROUPED_SQL, TpchPlans.Q6_SQL,
-                TpchPlans.Q12_SQL, TpchPlans.Q14_SQL,
+                TpchPlans.Q12_SQL, TpchPlans.Q13_COUNTS_SQL, TpchPlans.Q14_SQL,
                 "SELECT l_orderkey, l_linenumber FROM lineitem WHERE l_discount = 0.05 AND l_quantity < 5",
                 "SELECT l_shipdate, l_orderkey FROM lineitem ORDER BY l_shipdate DESC LIMIT 500");
     }

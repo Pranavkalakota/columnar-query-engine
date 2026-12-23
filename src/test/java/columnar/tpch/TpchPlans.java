@@ -70,6 +70,14 @@ public final class TpchPlans {
               AND l_shipdate >= DATE '1995-09-01' AND l_shipdate < DATE '1995-10-01'
             """;
 
+    /** Q13's inner query; the outer one needs a derived table. */
+    public static final String Q13_COUNTS_SQL = """
+            SELECT c_custkey, count(o_orderkey) AS c_count
+            FROM customer LEFT JOIN orders
+              ON c_custkey = o_custkey AND o_comment NOT LIKE '%special%requests%'
+            GROUP BY c_custkey
+            """;
+
     private static Expr col(String name) {
         return Expr.col(name);
     }
@@ -158,6 +166,14 @@ public final class TpchPlans {
                 .aggregate(List.of(), List.of(Aggregate.sum(promo, "promo"), Aggregate.sum(discounted(), "total")))
                 .project(List.of("promo_revenue"), List.of(Expr.lit(100.0)
                         .binary(BinaryOp.MULTIPLY, col("promo")).binary(BinaryOp.DIVIDE, col("total"))));
+    }
+
+    public static Plan q13Counts(InMemoryTable customer, InMemoryTable orders) {
+        Plan kept = Plan.scan(orders, "o_orderkey", "o_custkey", "o_comment")
+                .filter(Expr.not(col("o_comment").like("%special%requests%")));
+        return Plan.scan(customer, "c_custkey")
+                .leftJoin(kept, List.of("c_custkey"), List.of("o_custkey"))
+                .aggregate(List.of("c_custkey"), List.of(Aggregate.count(col("o_orderkey"), "c_count")));
     }
 
     private static Expr countIf(Expr condition) {

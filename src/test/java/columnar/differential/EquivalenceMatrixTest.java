@@ -153,6 +153,8 @@ class EquivalenceMatrixTest {
                         () -> TpchPlans.q3Grouped(customer, orders, lineitem)),
                 new Query("TPC-H Q6", TpchPlans.Q6_SQL, true, () -> TpchPlans.q6(lineitem)),
                 new Query("TPC-H Q12", TpchPlans.Q12_SQL, true, () -> TpchPlans.q12(orders, lineitem)),
+                new Query("TPC-H Q13 counts", TpchPlans.Q13_COUNTS_SQL, false,
+                        () -> TpchPlans.q13Counts(customer, orders)),
                 new Query("TPC-H Q14", TpchPlans.Q14_SQL, true, () -> TpchPlans.q14(lineitem, part))));
     }
 
