@@ -18,6 +18,7 @@ public final class Optimizer {
     }
 
     public static Plan optimize(Plan plan, Set<String> off) {
+        plan = DecimalAlignment.apply(plan);
         for (Rule rule : RULES) {
             if (!off.contains(rule.name())) {
                 plan = rule.apply(plan);
