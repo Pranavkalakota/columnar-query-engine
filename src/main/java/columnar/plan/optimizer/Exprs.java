@@ -9,13 +9,13 @@ import java.util.Map;
 import java.util.Set;
 
 /** Expression helpers the rules share. */
-final class Exprs {
+public final class Exprs {
 
     private Exprs() {
     }
 
     /** Every column an expression reads. */
-    static Set<String> columns(Expr expr) {
+    public static Set<String> columns(Expr expr) {
         Set<String> out = new LinkedHashSet<>();
         collect(expr, out);
         return out;

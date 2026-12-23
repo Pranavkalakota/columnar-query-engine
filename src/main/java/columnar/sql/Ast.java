@@ -82,7 +82,10 @@ public final class Ast {
     }
 
     /** On is null for a comma join. */
-    public record Join(TableRef table, Node on) {
+    public record Join(TableRef table, Node on, boolean left) {
+        public Join(TableRef table, Node on) {
+            this(table, on, false);
+        }
     }
 
     /** NullsFirst is null when the query does not say. */

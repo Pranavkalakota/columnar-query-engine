@@ -13,7 +13,7 @@ public final class Lexer {
             "SELECT", "DISTINCT", "FROM", "WHERE", "GROUP", "BY", "HAVING", "ORDER", "ASC", "DESC",
             "NULLS", "FIRST", "LAST", "LIMIT", "AS", "JOIN", "INNER", "ON", "AND", "OR", "NOT", "IS",
             "NULL", "BETWEEN", "IN", "LIKE", "CASE", "WHEN", "THEN", "ELSE", "END", "CAST", "DATE",
-            "TRUE", "FALSE", "EXPLAIN");
+            "TRUE", "FALSE", "EXPLAIN", "LEFT", "OUTER");
 
     private static final Map<String, TokenType> SYMBOLS = Map.ofEntries(
             Map.entry(",", TokenType.COMMA), Map.entry(".", TokenType.DOT), Map.entry(";", TokenType.SEMICOLON),

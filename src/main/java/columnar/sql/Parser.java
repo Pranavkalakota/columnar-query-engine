@@ -66,6 +66,12 @@ public final class Parser {
                 Ast.TableRef table = tableRef();
                 expectKeyword("ON");
                 joins.add(new Ast.Join(table, expr()));
+            } else if (acceptKeyword("LEFT")) {
+                acceptKeyword("OUTER");
+                expectKeyword("JOIN");
+                Ast.TableRef table = tableRef();
+                expectKeyword("ON");
+                joins.add(new Ast.Join(table, expr(), true));
             } else {
                 break;
             }

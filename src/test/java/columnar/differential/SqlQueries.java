@@ -98,5 +98,16 @@ final class SqlQueries {
         "SELECT t_g, u_s, count(*) FROM u JOIN t ON u_n = t_n GROUP BY t_g, u_s ORDER BY 3 DESC, 1, 2 -- ordered",
         "SELECT a.t_id, b.t_id, c.u_id FROM t a, t b, u c WHERE a.t_k = b.t_k AND b.t_n = c.u_n AND a.t_id < 20",
         "SELECT t_id FROM t JOIN u ON t_n = u_n AND u_id < 0",
+        // left joins
+        "SELECT t_id, u_id, u_s FROM t LEFT JOIN u ON t_n = u_n",
+        "SELECT t_id, u_id FROM t LEFT OUTER JOIN u ON t.t_n = u.u_n AND u_w > 50",
+        "SELECT t_id FROM t LEFT JOIN u ON t_n = u_n WHERE u_id IS NULL",
+        "SELECT t_id, u_s FROM t LEFT JOIN u ON t_n = u_n AND t_g = u_s WHERE t_k < 30",
+        "SELECT u_id, count(t_id) FROM u LEFT JOIN t ON u_n = t_n GROUP BY u_id",
+        "SELECT t_g, count(u_id), sum(u_w) FROM t LEFT JOIN u ON t_n = u_n GROUP BY t_g ORDER BY 1 -- ordered",
+        "SELECT a.t_id, u_id, c.t_k FROM t a LEFT JOIN u ON a.t_n = u_n JOIN t c ON c.t_id = a.t_id WHERE a.t_k < 10",
+        "SELECT t_id, b.u_id, c.u_s FROM t LEFT JOIN u b ON t_n = b.u_n LEFT JOIN u c ON b.u_id = c.u_n WHERE t_k < 15",
+        "SELECT t_id, u_id FROM t LEFT JOIN u ON t_n = u_n AND FALSE",
+        "SELECT t_id, u_id FROM t LEFT JOIN u ON u_n = t_n WHERE t_k = 3 OR u_w < 10",
     };
 }

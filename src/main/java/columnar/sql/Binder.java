@@ -6,12 +6,14 @@ import columnar.exec.sort.SortKey;
 import columnar.expr.BinaryOp;
 import columnar.expr.Expr;
 import columnar.plan.Plan;
+import columnar.plan.optimizer.Exprs;
 import columnar.sql.Ast.Node;
 import columnar.types.DataType;
 import columnar.types.Field;
 import columnar.types.Schema;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -124,7 +126,7 @@ public final class Binder {
         List<Node> nodes = new ArrayList<>();
         split(select.where(), nodes);
         clause = "WHERE";
-        select.joins().forEach(j -> split(j.on(), nodes));
+        select.joins().stream().filter(j -> !j.left()).forEach(j -> split(j.on(), nodes));
         List<Field> all = new ArrayList<>();
         List<Plan> plans = new ArrayList<>();
         for (Source source : sources) {
@@ -141,8 +143,17 @@ public final class Binder {
         }
         Set<Integer> joined = new LinkedHashSet<>(List.of(0));
         Plan plan = plans.get(0);
-        while (joined.size() < sources.size()) {
-            plan = joinNext(plan, plans, joined, pending);
+        // Inner joins may reorder, but never across a LEFT JOIN.
+        for (int k = 1; k <= sources.size(); k++) {
+            boolean left = k < sources.size() && select.joins().get(k - 1).left();
+            if (k == sources.size() || left) {
+                while (joined.size() < k) {
+                    plan = joinNext(plan, plans, joined, pending, k);
+                }
+            }
+            if (left) {
+                plan = leftJoin(plan, plans, joined, select.joins().get(k - 1).on(), k, combined);
+            }
         }
         Expr rest = null;
         for (Conjunct c : pending) {
@@ -151,8 +162,53 @@ public final class Binder {
         return rest == null ? plan : plan.filter(rest);
     }
 
-    private Plan joinNext(Plan plan, List<Plan> plans, Set<Integer> joined, List<Conjunct> pending) {
-        for (int next = 0; next < sources.size(); next++) {
+    /** Equalities key a LEFT JOIN; other conjuncts filter its table. */
+    private Plan leftJoin(Plan plan, List<Plan> plans, Set<Integer> joined, Node on, int k, Schema combined) {
+        clause = "ON";
+        List<Node> nodes = new ArrayList<>();
+        split(on, nodes);
+        List<String> probe = new ArrayList<>();
+        List<String> build = new ArrayList<>();
+        Expr filter = null;
+        for (Node node : nodes) {
+            Expr expr = translate(node, combined, n -> null);
+            requireBoolean(expr, combined, node);
+            Set<Integer> reads = new HashSet<>();
+            Exprs.columns(expr).forEach(c -> reads.add(sourceOf.get(c.toLowerCase(Locale.ROOT))));
+            if (reads.stream().allMatch(s -> s == k)) {
+                filter = filter == null ? expr : filter.binary(BinaryOp.AND, expr);
+                continue;
+            }
+            if (expr instanceof Expr.Binary b && b.op() == BinaryOp.EQUAL
+                    && b.left() instanceof Expr.ColumnRef l && b.right() instanceof Expr.ColumnRef r
+                    && reads.contains(k) && reads.size() == 2
+                    && reads.stream().filter(s -> s != k).allMatch(joined::contains)) {
+                Expr.ColumnRef mine = sourceOf.get(l.name().toLowerCase(Locale.ROOT)) == k ? l : r;
+                Expr.ColumnRef theirs = mine == l ? r : l;
+                requireSameType(plan.schema(), theirs, plans.get(k).schema(), mine, node);
+                DataType type = mine.type(plans.get(k).schema());
+                if (type == DataType.DOUBLE || type == DataType.BOOLEAN) {
+                    throw SqlException.at(node.pos(), "a LEFT JOIN cannot match on " + type + " columns");
+                }
+                probe.add(theirs.name());
+                build.add(mine.name());
+                continue;
+            }
+            throw SqlException.at(node.pos(), "a LEFT JOIN's ON can only equate its table's columns with earlier"
+                    + " tables' or test its own columns");
+        }
+        Source source = sources.get(k);
+        if (probe.isEmpty()) {
+            throw SqlException.at(source.ref().pos(), "LEFT JOIN '" + source.alias()
+                    + "' needs an equality with the tables before it");
+        }
+        clause = "WHERE";
+        joined.add(k);
+        return plan.leftJoin(filter == null ? plans.get(k) : plans.get(k).filter(filter), probe, build);
+    }
+
+    private Plan joinNext(Plan plan, List<Plan> plans, Set<Integer> joined, List<Conjunct> pending, int limit) {
+        for (int next = 0; next < limit; next++) {
             if (joined.contains(next)) {
                 continue;
             }

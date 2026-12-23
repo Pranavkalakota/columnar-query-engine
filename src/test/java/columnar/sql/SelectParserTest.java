@@ -65,6 +65,8 @@ class SelectParserTest {
                 .map(o -> SqlPrinter.print(o.expr()) + " " + o.descending() + " " + o.nullsFirst())
                 .collect(Collectors.joining(", ")));
         assertEquals(5L, s.limit());
+        Ast.Select outer = Parser.parse("SELECT 1 FROM a LEFT JOIN b ON x = y LEFT OUTER JOIN c ON z = w JOIN d ON v = u");
+        assertEquals(List.of(true, true, false), outer.joins().stream().map(Ast.Join::left).toList());
         Ast.Select bare = Parser.parse("SELECT 1 FROM t");
         assertNull(bare.where());
         assertNull(bare.limit());
