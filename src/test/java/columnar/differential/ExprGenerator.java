@@ -13,8 +13,8 @@ final class ExprGenerator {
     }
 
     private static final String[] STRINGS = {"", "a", "ab", "Z", "é", "😀", "BUILDING", "x y", "it's"};
-    /** Exact in binary, so DuckDB's DECIMAL math agrees with doubles. */
-    private static final String[] EXACT = {"0.5", "0.25", "1.5", "2.5", "12.75", "50.0"};
+    /** DECIMAL literals; some are inexact in binary, like 1.1. */
+    private static final String[] EXACT = {"0.5", "0.25", "1.5", "2.5", "12.75", "50.0", "1.1", "0.07", "3.33"};
     private static final String[] OPS = {"=", "<>", "<", "<=", ">", ">="};
     static final Kind[] VALUES = {Kind.INT, Kind.DOUBLE, Kind.STRING, Kind.DATE};
 
