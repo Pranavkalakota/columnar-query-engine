@@ -45,7 +45,8 @@ final class SyntheticTables {
         }
         StringJoiner columns = new StringJoiner(", ");
         for (Field field : schema.fields()) {
-            columns.add(field.name() + " " + SQL_TYPES.get(field.type()));
+            columns.add(field.name() + " " + (field.type() == DataType.DECIMAL ? field.typeName()
+                    : SQL_TYPES.get(field.type())));
         }
         oracle.execute("CREATE TABLE " + name + " (" + columns + ")");
         for (int from = 0; from < tuples.size(); from += 5000) {
@@ -58,6 +59,15 @@ final class SyntheticTables {
     private static final Map<DataType, String> SQL_TYPES = Map.of(
             DataType.INT32, "INTEGER", DataType.INT64, "BIGINT", DataType.DOUBLE, "DOUBLE",
             DataType.DATE, "DATE", DataType.VARCHAR, "VARCHAR");
+
+    /** Coarse at scale 2, so equality and IN find matches. */
+    private static long decimal(Field field, long id, Random random) {
+        return switch (field.scale()) {
+            case 0 -> random.nextInt(2001) - 1000 + id;
+            case 2 -> (random.nextInt(4001) - 2000) * 25L;
+            default -> random.nextInt(2_000_001) - 1_000_000;
+        };
+    }
 
     private static String fill(VectorBatch batch, int column, int r, long id, Field field, Random random) {
         boolean key = field.name().endsWith("_id");
@@ -108,6 +118,17 @@ final class SyntheticTables {
                 String value = STRINGS[random.nextInt(STRINGS.length)];
                 strings.append(value);
                 return "'" + value + "'";
+            }
+            case DECIMAL -> {
+                long value = decimal(field, key ? id : 0, random);
+                isNull &= !field.name().endsWith("_seq");
+                value = isNull || !field.name().endsWith("_seq") ? value : id * 7;
+                if (isNull) {
+                    batch.column(column).setNull(r);
+                    return "NULL";
+                }
+                ((LongVector) batch.column(column)).set(r, value);
+                return java.math.BigDecimal.valueOf(value, field.scale()).toPlainString();
             }
             default -> throw new IllegalArgumentException("no generator for " + field.type());
         }

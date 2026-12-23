@@ -255,11 +255,11 @@ public final class Binder {
     }
 
     private static void requireSameType(Schema ls, Expr.ColumnRef l, Schema rs, Expr.ColumnRef r, Node at) {
-        DataType lt = l.type(ls);
-        DataType rt = r.type(rs);
-        if (lt != rt) {
-            throw SqlException.at(at.pos(), "join keys " + l.name() + " (" + lt + ") and " + r.name() + " (" + rt
-                    + ") have different types");
+        Field lt = ls.field(ls.requireIndexOf(l.name()));
+        Field rt = rs.field(rs.requireIndexOf(r.name()));
+        if (lt.type() != rt.type() || lt.scale() != rt.scale()) {
+            throw SqlException.at(at.pos(), "join keys " + l.name() + " (" + lt.typeName() + ") and " + r.name()
+                    + " (" + rt.typeName() + ") have different types");
         }
     }
 

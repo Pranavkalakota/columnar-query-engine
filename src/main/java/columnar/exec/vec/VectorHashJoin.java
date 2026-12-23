@@ -62,9 +62,9 @@ public final class VectorHashJoin implements VectorOperator {
         this.batchSize = batchSize;
         this.probeKeyColumns = probeKeys.stream().mapToInt(probe.schema()::requireIndexOf).toArray();
         for (int k = 0; k < probeKeyColumns.length; k++) {
-            DataType left = probe.schema().type(probeKeyColumns[k]);
-            DataType right = table.schema().type(buildKeyColumns[k]);
-            if (left != right) {
+            Field left = probe.schema().field(probeKeyColumns[k]);
+            Field right = table.schema().field(buildKeyColumns[k]);
+            if (left.type() != right.type() || left.scale() != right.scale()) {
                 throw new UnsupportedOperationException("cannot join " + left + " with " + right);
             }
         }

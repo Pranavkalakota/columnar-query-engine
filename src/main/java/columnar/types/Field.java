@@ -46,7 +46,11 @@ public record Field(String name, DataType type, boolean nullable, int scale) {
 
     @Override
     public String toString() {
-        String shown = type == DataType.DECIMAL ? "DECIMAL(18," + scale + ")" : type.toString();
-        return name + " " + shown + (nullable ? "" : " NOT NULL");
+        return name + " " + typeName() + (nullable ? "" : " NOT NULL");
+    }
+
+    /** The type as SQL writes it. */
+    public String typeName() {
+        return type == DataType.DECIMAL ? "DECIMAL(18," + scale + ")" : type.toString();
     }
 }

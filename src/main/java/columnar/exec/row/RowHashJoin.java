@@ -49,8 +49,10 @@ public final class RowHashJoin implements RowOperator {
         for (int k = 0; k < probeKeyColumns.length; k++) {
             DataType probeType = probeTypes[probeKeyColumns[k]];
             DataType buildType = buildTypes[buildKeyColumns[k]];
-            if (probeType != buildType) {
-                throw new UnsupportedOperationException("cannot join " + probeType + " with " + buildType);
+            Field p = probe.schema().field(probeKeyColumns[k]);
+            Field b = build.schema().field(buildKeyColumns[k]);
+            if (probeType != buildType || p.scale() != b.scale()) {
+                throw new UnsupportedOperationException("cannot join " + p + " with " + b);
             }
             if (probeType == DataType.DOUBLE || probeType == DataType.BOOLEAN) {
                 throw new UnsupportedOperationException("cannot join on " + probeType);
