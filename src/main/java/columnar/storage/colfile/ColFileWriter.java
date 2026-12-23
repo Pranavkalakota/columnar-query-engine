@@ -31,13 +31,16 @@ public final class ColFileWriter {
     private final OutputStream out;
     private final Schema schema;
     private final int groupRows;
+    /** Null picks the smallest encoding per chunk. */
+    private final Encoding only;
     private final VectorBatch staging;
     private final List<Footer.RowGroup> groups = new ArrayList<>();
     private int filled;
     private long position;
 
-    private ColFileWriter(OutputStream out, Schema schema, int groupRows) {
+    private ColFileWriter(OutputStream out, Schema schema, int groupRows, Encoding only) {
         this.out = out;
+        this.only = only;
         this.schema = schema;
         this.groupRows = groupRows;
         this.staging = VectorBatch.allocate(schema, groupRows);
@@ -49,11 +52,17 @@ public final class ColFileWriter {
 
     public static void write(Path file, Schema schema, Iterable<VectorBatch> batches, int groupRows)
             throws IOException {
+        write(file, schema, batches, groupRows, null);
+    }
+
+    /** Uses one encoding wherever it applies, PLAIN elsewhere. */
+    public static void write(Path file, Schema schema, Iterable<VectorBatch> batches, int groupRows,
+            Encoding only) throws IOException {
         if (groupRows < 1) {
             throw new IllegalArgumentException("row groups need at least one row: " + groupRows);
         }
         try (OutputStream stream = new BufferedOutputStream(Files.newOutputStream(file), 1 << 16)) {
-            ColFileWriter writer = new ColFileWriter(stream, schema, groupRows);
+            ColFileWriter writer = new ColFileWriter(stream, schema, groupRows, only);
             writer.emit(MAGIC);
             for (VectorBatch batch : batches) {
                 writer.append(batch);
@@ -111,7 +120,8 @@ public final class ColFileWriter {
         for (int c = 0; c < schema.size(); c++) {
             ColumnVector column = staging.column(c);
             ChunkStats stats = ChunkStats.of(column, filled);
-            Map.Entry<Encoding, byte[]> encoded = Chunks.smallest(column, filled, stats.nullCount());
+            Map.Entry<Encoding, byte[]> encoded = only == null ? Chunks.smallest(column, filled, stats.nullCount())
+                    : forced(column, stats.nullCount());
             byte[] bytes = encoded.getValue();
             CRC32C crc = new CRC32C();
             crc.update(bytes);
@@ -121,6 +131,12 @@ public final class ColFileWriter {
         groups.add(new Footer.RowGroup(filled, chunks));
         staging.reset(groupRows);
         filled = 0;
+    }
+
+    private Map.Entry<Encoding, byte[]> forced(ColumnVector column, int nullCount) {
+        Map<Encoding, byte[]> all = Chunks.candidates(column, filled, nullCount);
+        Encoding use = all.containsKey(only) ? only : Encoding.PLAIN;
+        return Map.entry(use, all.get(use));
     }
 
     private void finish() throws IOException {

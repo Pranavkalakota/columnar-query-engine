@@ -121,6 +121,34 @@ class ColFileRoundTripTest {
     }
 
     @Test
+    @DisplayName("a forced encoding is used wherever it applies, PLAIN elsewhere, and reads back")
+    void forcedEncoding() throws IOException {
+        List<VectorBatch> source = batches(new Random(11), 3000, 512);
+        for (Encoding only : Encoding.values()) {
+            int used = 0;
+            // One-row groups are a single run, so RLE always applies.
+            for (int group : new int[] {1, 100}) {
+                Path file = dir.resolve(only + "_" + group + ".cqf");
+                ColFileWriter.write(file, SCHEMA, source, group, only);
+                try (ColFileReader reader = ColFileReader.open(file)) {
+                    assertEquals(rows(source), rows(readAll(reader, SCHEMA.names())), only.name());
+                    for (int g = 0; g < reader.rowGroupCount(); g++) {
+                        for (int c = 0; c < SCHEMA.size(); c++) {
+                            ColumnVector v = reader.read(g, List.of(SCHEMA.field(c).name())).column(0);
+                            ChunkMeta chunk = reader.chunk(g, c);
+                            boolean applies = Chunks.candidates(v, reader.rowCount(g), chunk.stats().nullCount())
+                                    .containsKey(only);
+                            assertEquals(applies ? only : Encoding.PLAIN, chunk.encoding(), only + " " + g + "/" + c);
+                            used += chunk.encoding() == only ? 1 : 0;
+                        }
+                    }
+                }
+            }
+            assertTrue(used > 0, only + " never applied");
+        }
+    }
+
+    @Test
     @DisplayName("zone maps hold the true min and max, skipping NULLs and NaN")
     void statsAreExact() throws IOException {
         List<VectorBatch> source = batches(new Random(7), 3000, 700);
