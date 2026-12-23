@@ -36,7 +36,7 @@ public final class VectorAggregate implements PartialAggregate<VectorAggregate> 
         this.aggregates = List.copyOf(aggregates);
         List<Field> fields = new ArrayList<>(aggregates.size());
         for (Aggregate aggregate : this.aggregates) {
-            fields.add(Field.of(aggregate.name(), aggregate.resultType(child.schema())));
+            fields.add(aggregate.field(child.schema()));
         }
         this.schema = Schema.of(fields);
         this.folders = build();

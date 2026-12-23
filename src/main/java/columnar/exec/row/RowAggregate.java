@@ -29,7 +29,7 @@ public final class RowAggregate implements RowOperator {
         for (int i = 0; i < aggregates.size(); i++) {
             Aggregate a = aggregates.get(i);
             inputs[i] = a.input() == null ? null : new RowEvaluator(a.input(), child.schema());
-            fields.add(Field.of(a.name(), a.resultType(child.schema())));
+            fields.add(a.field(child.schema()));
         }
         this.schema = Schema.of(fields);
         this.out = new ObjectRow(schema);

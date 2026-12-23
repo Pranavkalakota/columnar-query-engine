@@ -49,7 +49,7 @@ public final class VectorGroupedAggregate implements PartialAggregate<VectorGrou
         this.folders = build();
         List<Field> fields = new ArrayList<>(keys.schema().fields());
         for (Aggregate aggregate : this.aggregates) {
-            fields.add(Field.of(aggregate.name(), aggregate.resultType(child.schema())));
+            fields.add(aggregate.field(child.schema()));
         }
         this.schema = Schema.of(fields);
     }

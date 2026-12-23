@@ -46,7 +46,7 @@ public final class RowGroupedAggregate implements RowOperator {
         for (int i = 0; i < inputs.length; i++) {
             Aggregate aggregate = this.aggregates.get(i);
             inputs[i] = aggregate.input() == null ? null : new RowEvaluator(aggregate.input(), input);
-            fields.add(Field.of(aggregate.name(), aggregate.resultType(input)));
+            fields.add(aggregate.field(input));
         }
         this.schema = Schema.of(fields);
         this.out = new ObjectRow(schema);

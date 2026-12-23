@@ -24,7 +24,7 @@ public final class RowSelect implements RowOperator {
         for (int i = 0; i < columns.length; i++) {
             columns[i] = input.requireIndexOf(sources.get(i));
             Field source = input.field(columns[i]);
-            fields.add(new Field(names.get(i), source.type(), source.nullable()));
+            fields.add(source.renamed(names.get(i)));
         }
         this.schema = Schema.of(fields);
     }

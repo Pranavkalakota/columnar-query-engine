@@ -44,7 +44,7 @@ public final class GroupKeys {
             DataType type = input.type(column);
             columns[i] = column;
             stores[i] = GroupKeyStore.create(type);
-            fields.add(Field.of(names.get(i), type));
+            fields.add(input.field(column).renamed(names.get(i)).asNullable());
         }
         this.schema = Schema.of(fields);
         this.buckets = new int[INITIAL_BUCKETS];

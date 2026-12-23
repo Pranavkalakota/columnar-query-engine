@@ -71,7 +71,7 @@ public final class VectorHashJoin implements VectorOperator {
         this.probeWidth = probe.schema().size();
         List<Field> fields = new ArrayList<>(probe.schema().fields());
         for (Field f : table.schema().fields()) {
-            fields.add(left ? Field.of(f.name(), f.type()) : f);
+            fields.add(left ? f.asNullable() : f);
         }
         this.schema = Schema.of(fields);
     }

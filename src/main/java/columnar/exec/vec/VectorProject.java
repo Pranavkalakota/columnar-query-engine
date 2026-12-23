@@ -48,7 +48,7 @@ public final class VectorProject implements VectorOperator {
                     fallbacks[i] = new RowColumns(new RowEvaluator(expr, input));
                 }
             }
-            fields.add(Field.of(names.get(i), expr.type(input)));
+            fields.add(expr.field(names.get(i), input));
         }
         this.schema = Schema.of(fields);
     }

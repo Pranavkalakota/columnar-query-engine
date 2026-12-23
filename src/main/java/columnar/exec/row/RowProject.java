@@ -27,7 +27,7 @@ public final class RowProject implements RowOperator {
         List<Field> fields = new ArrayList<>(expressions.size());
         for (int i = 0; i < expressions.size(); i++) {
             evaluators[i] = new RowEvaluator(expressions.get(i), child.schema());
-            fields.add(Field.of(names.get(i), evaluators[i].type()));
+            fields.add(expressions.get(i).field(names.get(i), child.schema()));
         }
         this.schema = Schema.of(fields);
         this.out = new ObjectRow(schema);

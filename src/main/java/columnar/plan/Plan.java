@@ -125,7 +125,7 @@ public sealed interface Plan {
             Schema in = input.schema();
             List<Field> fields = new ArrayList<>();
             for (int i = 0; i < names.size(); i++) {
-                fields.add(Field.of(names.get(i), expressions.get(i).type(in)));
+                fields.add(expressions.get(i).field(names.get(i), in));
             }
             return Schema.of(fields);
         }
@@ -148,7 +148,7 @@ public sealed interface Plan {
                 fields.add(in.field(in.requireIndexOf(key)));
             }
             for (Aggregate aggregate : aggregates) {
-                fields.add(Field.of(aggregate.name(), aggregate.resultType(in)));
+                fields.add(aggregate.field(in));
             }
             return Schema.of(fields);
         }
@@ -206,7 +206,7 @@ public sealed interface Plan {
             buildKeys.forEach(right::requireIndexOf);
             List<Field> fields = new ArrayList<>(left.fields());
             for (Field f : right.fields()) {
-                fields.add(this.left ? Field.of(f.name(), f.type()) : f);
+                fields.add(this.left ? f.asNullable() : f);
             }
             return Schema.of(fields);
         }

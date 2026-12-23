@@ -1,7 +1,10 @@
 package columnar.expr;
 
 import columnar.types.DataType;
+import columnar.types.Decimals;
+import columnar.types.Field;
 import columnar.types.Schema;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -10,6 +13,42 @@ public sealed interface Expr {
 
     /** The type this expression produces. */
     DataType type(Schema schema);
+
+    /** Digits after the point of a DECIMAL result. */
+    default int scale(Schema schema) {
+        if (type(schema) != DataType.DECIMAL) {
+            return 0;
+        }
+        int scale = switch (this) {
+            case ColumnRef c -> schema.field(schema.requireIndexOf(c.name())).scale();
+            case Literal l -> l.value() == null ? 0 : ((BigDecimal) l.value()).scale();
+            case Unary u -> u.input().scale(schema);
+            case Binary b -> b.op() == BinaryOp.MULTIPLY ? b.left().scale(schema) + b.right().scale(schema)
+                    : Math.max(b.left().scale(schema), b.right().scale(schema));
+            case Case c -> {
+                int most = c.otherwise() == null ? 0 : c.otherwise().scale(schema);
+                for (When w : c.whens()) {
+                    most = Math.max(most, w.value().scale(schema));
+                }
+                yield most;
+            }
+            default -> 0;
+        };
+        if (scale > Decimals.MAX_SCALE) {
+            throw new IllegalArgumentException("DECIMAL scale " + scale + " needs more than 18 digits: " + this);
+        }
+        return scale;
+    }
+
+    /** The field this expression fills, scale included. */
+    default Field field(String name, Schema schema) {
+        return new Field(name, type(schema), true, scale(schema));
+    }
+
+    /** An exact DECIMAL constant, scaled by its own digits. */
+    static Literal decimal(String value) {
+        return new Literal(new BigDecimal(value), DataType.DECIMAL);
+    }
 
     static ColumnRef col(String name) {
         return new ColumnRef(name);

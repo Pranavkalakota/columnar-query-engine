@@ -58,7 +58,7 @@ public final class RowHashJoin implements RowOperator {
         }
         List<Field> fields = new ArrayList<>(probe.schema().fields());
         for (Field f : build.schema().fields()) {
-            fields.add(left ? Field.of(f.name(), f.type()) : f);
+            fields.add(left ? f.asNullable() : f);
         }
         this.schema = Schema.of(fields);
         this.left = left;
