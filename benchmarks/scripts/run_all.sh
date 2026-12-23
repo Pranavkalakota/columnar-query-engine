@@ -62,6 +62,7 @@ run e6-scaling-parquet 8 ScalingBenchmark "$DATA" parquet "$WARM" "$RUNS"
 run e8-parquet 8 ParquetBenchmark "$DATA/lineitem.parquet" "$WARM" "$RUNS"
 run optimizer 12 OptimizerBenchmark "$DATA" "$WARM" "$RUNS"
 run left-join 12 LeftJoinBenchmark "$DATA" "$WARM" "$RUNS"
+run decimal 12 DecimalBenchmark "$DATA" "$WARM" "$RUNS"
 
 # Peak heap: no thread-local buffers and a small young generation.
 FLAGS=(-Xmn64m -XX:-UseTLAB -XX:+UseParallelGC)
