@@ -641,9 +641,10 @@ the plain sum sits five to six orders of magnitude inside it.
 
 ## The colfile checksums every chunk, which the PRD's footer did not list
 
-The format is the PRD's: `CQF1` magic at both ends, row groups of 131,072 rows
+The format is the PRD's: `CQF2` magic at both ends, row groups of 131,072 rows
 by default, one contiguous chunk per column per row group, and a footer with
-each chunk's offset, length, encoding, null count, NaN flag and min/max. One
+each chunk's offset, stored length, encoding, codec, decoded length, null
+count, NaN flag and min/max. One
 addition: a CRC32C per chunk and one over the footer. The gate says a flipped
 byte inside a chunk must be detected, and nothing structural notices a flipped
 value byte; without a checksum it would read back as a plausible wrong number.
@@ -664,8 +665,9 @@ reported. CRC32C is in the JDK, so it costs no dependency.
 - **The reader reads by position**, one chunk's byte range at a time, and
   counts the bytes, so projection pushdown is measured rather than assumed:
   reading 2 of 16 columns reads exactly those chunks.
-- Not yet: `codec` and an uncompressed length are left out of the footer until
-  LZ4 exists (a P2 item), rather than stored as fields that are always NONE.
+- **Version 1 files are refused by name.** `CQF1` had no codec or decoded
+  length in its footer; reading one says to write the file again, rather than
+  misreading the footer.
 
 ## Each chunk tries every encoding and keeps the smallest
 
@@ -1192,4 +1194,31 @@ threads, from memory and from Parquet, against one thread's exact order.
   rest in looking up group keys (the byte compare of `l_returnflag` and
   `l_linestatus`) and in the per-group fold loops. With only four groups, each
   `sums[group] += v` waits on the previous store to the same slot.
+
+## LZ4 trades scan time for file size, so it is off by default
+
+- **LZ4 runs after the encoding, per chunk, and only where it saves bytes.**
+  The writer picks the smallest encoding first, then compresses that chunk and
+  keeps the result only if it is shorter. Dictionary and RLE chunks of dates
+  and small ints are already dense, so they usually stay uncompressed; strings
+  and wide numbers shrink the most.
+- **The checksum covers the stored bytes**, so a damaged chunk is reported
+  before it reaches the decompressor. The footer's decoded length is checked
+  against what LZ4 produced, and a length more than 255 times the stored bytes,
+  more than LZ4 can expand to, is refused before allocating anything.
+- **The decompressor is lz4-java's pure Java one, bounds-checked.** The
+  original `org.lz4` artifact's last release is a relocation to
+  `at.yawk.lz4`, where it is maintained now. Its JNI build decompresses
+  about 3x faster here, but it unpacks a native library at run time, and the
+  reader is meant to survive a hostile file.
+- **With the file in the OS cache, LZ4 makes queries slower.** Reading cached
+  bytes costs almost nothing, so decompression is pure overhead: in
+  `Lz4Benchmark`, Q6 and Q1 over the LZ4 file read fewer bytes and take longer.
+  LZ4 pays only when the read itself is slow. If a query reads `R` decoded
+  bytes, `C` stored, from storage at `B` bytes/s and decompresses at `D`, LZ4
+  wins when `R/B > C/B + R/D`, that is when `B < D (1 - C/R)`. At about 0.8
+  GB/s for `D` and Q6's ratio of about 0.77, that is storage slower than about
+  200 MB/s: a hard disk or a network store, not this laptop's SSD.
+- `ColFileWriter.DEFAULT_CODEC` is `NONE`; `Codec.LZ4` is an argument to
+  `write`.
 
