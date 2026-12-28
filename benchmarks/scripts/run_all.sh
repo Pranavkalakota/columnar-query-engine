@@ -53,6 +53,7 @@ run() {
 }
 
 run e4-encodings 8 EncodingBenchmark "$DATA" 3 5
+run lz4 8 Lz4Benchmark "$DATA" 3 5
 run e1-engines 12 EngineBenchmark "$DATA" "$WARM" "$RUNS"
 run e2-batch-size 8 BatchSizeBenchmark data/sf0.1 3 5
 run e3-projection 8 ProjectionBenchmark "$DATA" "$WARM" "$RUNS"
