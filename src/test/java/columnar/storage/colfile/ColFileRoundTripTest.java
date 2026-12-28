@@ -103,20 +103,26 @@ class ColFileRoundTripTest {
     }
 
     @Test
-    @DisplayName("every type round-trips, NULLs, NaN, -0.0 and extremes included, at any group size")
+    @DisplayName("every type round-trips, NULLs, NaN, -0.0 and extremes included, at any group size and codec")
     void roundTrips() throws IOException {
         Random random = new Random(20261205L);
-        for (int group : new int[] {1, 3, 1000, ColFileWriter.DEFAULT_ROW_GROUP}) {
-            for (int rows : new int[] {0, 1, 2, 999, 1000, 1001, 2001, 5000}) {
-                List<VectorBatch> source = batches(random, rows, 1 + random.nextInt(1500));
-                Path file = dir.resolve("t" + group + "_" + rows + ".cqf");
-                ColFileWriter.write(file, SCHEMA, source, group);
-                try (ColFileReader reader = ColFileReader.open(file)) {
-                    assertEquals(SCHEMA.fields(), reader.schema().fields());
-                    assertEquals((rows + group - 1) / group, reader.rowGroupCount(), "groups for " + rows);
-                    assertEquals(rows(source), rows(readAll(reader, SCHEMA.names())), group + "/" + rows);
+        for (Codec codec : Codec.values()) {
+            for (int group : new int[] {1, 3, 1000, ColFileWriter.DEFAULT_ROW_GROUP}) {
+                for (int rows : new int[] {0, 1, 2, 999, 1000, 1001, 2001, 5000}) {
+                    roundTrip(random, codec, group, rows);
                 }
             }
+        }
+    }
+
+    private void roundTrip(Random random, Codec codec, int group, int rows) throws IOException {
+        List<VectorBatch> source = batches(random, rows, 1 + random.nextInt(1500));
+        Path file = dir.resolve(codec + "_" + group + "_" + rows + ".cqf");
+        ColFileWriter.write(file, SCHEMA, source, group, null, codec);
+        try (ColFileReader reader = ColFileReader.open(file)) {
+            assertEquals(SCHEMA.fields(), reader.schema().fields());
+            assertEquals((rows + group - 1) / group, reader.rowGroupCount(), "groups for " + rows);
+            assertEquals(rows(source), rows(readAll(reader, SCHEMA.names())), codec + " " + group + "/" + rows);
         }
     }
 
@@ -129,7 +135,7 @@ class ColFileRoundTripTest {
             // One-row groups are a single run, so RLE always applies.
             for (int group : new int[] {1, 100}) {
                 Path file = dir.resolve(only + "_" + group + ".cqf");
-                ColFileWriter.write(file, SCHEMA, source, group, only);
+                ColFileWriter.write(file, SCHEMA, source, group, only, Codec.LZ4);
                 try (ColFileReader reader = ColFileReader.open(file)) {
                     assertEquals(rows(source), rows(readAll(reader, SCHEMA.names())), only.name());
                     for (int g = 0; g < reader.rowGroupCount(); g++) {

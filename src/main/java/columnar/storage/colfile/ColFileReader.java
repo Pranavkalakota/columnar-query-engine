@@ -46,7 +46,11 @@ public final class ColFileReader implements RowGroupFile {
         if (size < magic + TAIL) {
             throw new CorruptFileException("a " + size + "-byte file is too short to be a colfile");
         }
-        if (!Arrays.equals(read(channel, 0, magic), ColFileWriter.MAGIC)) {
+        byte[] head = read(channel, 0, magic);
+        if (Arrays.equals(head, ColFileWriter.OLD_MAGIC)) {
+            throw new CorruptFileException("colfile version 1 is no longer read; write the file again");
+        }
+        if (!Arrays.equals(head, ColFileWriter.MAGIC)) {
             throw new CorruptFileException("bad magic at the start of the file");
         }
         ByteBuffer tail = ByteBuffer.wrap(read(channel, size - TAIL, TAIL)).order(ByteOrder.LITTLE_ENDIAN);
@@ -120,7 +124,12 @@ public final class ColFileReader implements RowGroupFile {
             if ((int) crc.getValue() != chunk.crc()) {
                 throw new CorruptFileException("checksum mismatch in row group " + group + ", column " + columns.get(i));
             }
-            ByteBuffer in = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+            byte[] raw = chunk.codec() == Codec.LZ4 ? Lz4.decompress(bytes, chunk.rawLength()) : bytes;
+            if (raw.length != chunk.rawLength()) {
+                throw new CorruptFileException("row group " + group + ", column " + columns.get(i) + " has "
+                        + raw.length + " bytes, not " + chunk.rawLength());
+            }
+            ByteBuffer in = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
             try {
                 vectors[i] = Chunks.decode(chunk.encoding(), in, projected.type(i), rows, chunk.stats().nullCount());
             } catch (BufferUnderflowException | IndexOutOfBoundsException | IllegalArgumentException e) {

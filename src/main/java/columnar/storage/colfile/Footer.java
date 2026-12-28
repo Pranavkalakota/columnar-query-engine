@@ -33,8 +33,9 @@ record Footer(Schema schema, List<RowGroup> groups) {
             for (int c = 0; c < schema.size(); c++) {
                 ChunkMeta chunk = group.chunks().get(c);
                 ChunkStats stats = chunk.stats();
-                out = room(out, 40).putLong(chunk.offset()).putInt(chunk.length())
-                        .putInt(chunk.encoding().ordinal()).putInt(stats.nullCount())
+                out = room(out, 48).putLong(chunk.offset()).putInt(chunk.length())
+                        .putInt(chunk.encoding().ordinal()).putInt(chunk.codec().ordinal()).putInt(chunk.rawLength())
+                        .putInt(stats.nullCount())
                         .putInt(stats.hasNaN() ? 1 : 0).putInt(chunk.crc()).putInt(stats.min() == null ? 0 : 1);
                 if (stats.min() != null) {
                     out = putValue(out, schema.type(c), stats.min());
@@ -77,13 +78,16 @@ record Footer(Schema schema, List<RowGroup> groups) {
                     long offset = in.getLong();
                     int length = count(in);
                     Encoding encoding = Encoding.values()[in.getInt()];
+                    Codec codec = Codec.values()[in.getInt()];
+                    int rawLength = count(in);
                     int nulls = count(in);
                     boolean nan = in.getInt() != 0;
                     int chunkCrc = in.getInt();
                     boolean hasStats = in.getInt() != 0;
                     Object min = hasStats ? getValue(in, schema.type(c)) : null;
                     Object max = hasStats ? getValue(in, schema.type(c)) : null;
-                    chunks.add(new ChunkMeta(offset, length, encoding, new ChunkStats(nulls, nan, min, max), chunkCrc));
+                    chunks.add(new ChunkMeta(offset, length, encoding, codec, rawLength,
+                            new ChunkStats(nulls, nan, min, max), chunkCrc));
                 }
                 groups.add(new RowGroup(rows, chunks));
             }

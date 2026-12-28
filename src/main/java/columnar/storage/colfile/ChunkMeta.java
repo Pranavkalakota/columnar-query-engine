@@ -1,5 +1,6 @@
 package columnar.storage.colfile;
 
-/** Where a column chunk sits, and what it holds. */
-public record ChunkMeta(long offset, int length, Encoding encoding, ChunkStats stats, int crc) {
+/** Where a chunk sits; length is stored bytes, rawLength decoded. */
+public record ChunkMeta(long offset, int length, Encoding encoding, Codec codec, int rawLength, ChunkStats stats,
+        int crc) {
 }
