@@ -4,5 +4,6 @@ Project #0 AS l_shipmode, #1 AS high_line_count, #2 AS low_line_count (~1,500 ro
       Aggregate keys=[l_shipmode] [SUM((CASE WHEN (o_orderpriority IN ['1-URGENT', '2-HIGH']) THEN 1 ELSE 0 END)) AS #agg0, SUM((CASE WHEN ((o_orderpriority <> '1-URGENT') AND (o_orderpriority <> '2-HIGH')) THEN 1 ELSE 0 END)) AS #agg1] (~1,500 rows)
         HashJoin [o_orderkey] = [l_orderkey] (~15,000 rows)
           Scan orders [o_orderkey, o_orderpriority] (15,000 rows)
-          Filter (((((l_shipmode IN ['MAIL', 'SHIP']) AND (l_commitdate < l_receiptdate)) AND (l_shipdate < l_commitdate)) AND (l_receiptdate >= DATE '1994-01-01')) AND (l_receiptdate < DATE '1995-01-01')) (~149 rows)
-            Scan lineitem [l_orderkey, l_shipdate, l_commitdate, l_receiptdate, l_shipmode] (60,175 rows)
+          Project l_orderkey, l_shipmode (~149 rows)
+            Filter (((((l_shipmode IN ['MAIL', 'SHIP']) AND (l_commitdate < l_receiptdate)) AND (l_shipdate < l_commitdate)) AND (l_receiptdate >= DATE '1994-01-01')) AND (l_receiptdate < DATE '1995-01-01')) (~149 rows)
+              Scan lineitem [l_orderkey, l_shipdate, l_commitdate, l_receiptdate, l_shipmode] (60,175 rows)

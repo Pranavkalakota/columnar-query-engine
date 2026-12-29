@@ -8,7 +8,7 @@ import java.util.Set;
 public final class Optimizer {
 
     private static final List<Rule> RULES = List.of(new ConstantFolding(), new PredicatePushdown(),
-            new BuildSide(), new ColumnPruning());
+            new BuildSide(), new ColumnPruning(), new LateMaterialization());
 
     private Optimizer() {
     }

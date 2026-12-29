@@ -84,7 +84,7 @@ class ReplTest {
         String out = run(".rule prune off\n.rule nope off\nEXPLAIN SELECT p_size FROM part;\n.rule prune on\n"
                 + "EXPLAIN SELECT p_size FROM part;\nSELECT count(*) FROM part WHERE 1 = 0;\n");
         assertTrue(out.contains("fold on\npushdown on\nbuildside on\nprune off\n"), out);
-        assertTrue(out.contains("Error: usage: .rule <name> on|off, a name from [fold, pushdown, buildside, prune]"), out);
+        assertTrue(out.contains("Error: usage: .rule <name> on|off, a name from [fold, pushdown, buildside, prune, late]"), out);
         assertTrue(out.contains("  Scan part 9 columns (2,000 rows)"), out);
         assertTrue(out.contains("  Scan part [p_size] (2,000 rows)"), out);
         assertTrue(out.contains("|            0 |"), out);
