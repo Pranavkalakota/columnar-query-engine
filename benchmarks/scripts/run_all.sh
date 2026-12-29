@@ -63,6 +63,7 @@ run e6-scaling-parquet 8 ScalingBenchmark "$DATA" parquet "$WARM" "$RUNS"
 run e8-parquet 8 ParquetBenchmark "$DATA/lineitem.parquet" "$WARM" "$RUNS"
 run optimizer 12 OptimizerBenchmark "$DATA" "$WARM" "$RUNS"
 run left-join 12 LeftJoinBenchmark "$DATA" "$WARM" "$RUNS"
+run late 12 LateBenchmark "$DATA" "$WARM" "$RUNS"
 run decimal 12 DecimalBenchmark "$DATA" "$WARM" "$RUNS"
 run simd 12 SimdBenchmark "$DATA" "$WARM" "$RUNS"
 FLAGS+=(-Dcolumnar.scalar=true)
