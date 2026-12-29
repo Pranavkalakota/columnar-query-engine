@@ -196,7 +196,7 @@ estimated row count per operator, instead of running it.
 Dot-commands: `.tables`, `.schema <t>`, `.engine row|rowtuned|vector`,
 `.batch <n>`, `.threads <n>`, `.timer on|off`, `.rule <name> on|off`, `.load tpch <dir>`,
 `.load parquet <file> <name>`, `.help`, `.quit`. A Parquet table stays on disk
-and is scanned from the file. The rules are `fold`, `pushdown`, `buildside` and `prune`. The vector
+and is scanned from the file. The rules are `fold`, `pushdown`, `buildside`, `prune` and `late`. The vector
 engine refuses `DOUBLE` group keys; the prompt runs such a query on `rowtuned`
 and says so.
 

@@ -914,11 +914,11 @@ first runs found three real gaps, all in the binder: `IN` lists with columns,
   replayed alone. Six planted bugs were each caught by the default 1,000 seeds
   plus the hand-written suite.
 
-## The optimizer is four rules, each one switchable
+## The optimizer is five rules, each one switchable
 
 The binder produces a plan that is correct but naive: every scan reads every
 column, and every condition that is not a join key sits in one filter above
-the joins. `Optimizer` rewrites it with four rules, in this order:
+the joins. `Optimizer` rewrites it with five rules, in this order:
 
 - **`fold`** evaluates every expression with no column in it, using the row
   evaluator on an empty row, so a folded constant is exactly what the engines
@@ -937,8 +937,8 @@ the joins. `Optimizer` rewrites it with four rules, in this order:
 - **Pushdown stops where moving a filter changes the answer.** It never passes
   a `LIMIT`, which counts rows. It passes an aggregate only when the conjunct
   reads group keys alone; one on an aggregate's output stays above. Nothing
-  passes an ungrouped aggregate, which yields one row even from no input. Every
-  join is inner, so there is no null-supplying side to protect yet.
+  passes an ungrouped aggregate, which yields one row even from no input. A
+  left join's padded side is protected, as its own section explains.
 - **`buildside`** estimates both join inputs and swaps them when the build side
   looks bigger. A projection restores the original column order, so nothing
   above the join notices.
@@ -1222,3 +1222,40 @@ threads, from memory and from Parquet, against one thread's exact order.
 - `ColFileWriter.DEFAULT_CODEC` is `NONE`; `Codec.LZ4` is an argument to
   `write`.
 
+## Joins copy only the columns read above them
+
+- **A column a filter reads is still there after the filter.** `prune` keeps
+  it, because the filter needs it, and a filter passes its whole input up with
+  a selection. In Q13, `o_comment` is read by `NOT LIKE` and by nothing above,
+  yet the join's build side copied all 1.5 million comments at SF1 into its
+  buffers. In Q12 and Q14 the join gathered date columns only a filter read.
+- **`late` puts a projection on each join input that drops them.** A
+  projection of plain columns shares the input's vectors, so it copies
+  nothing; the join then gathers and buffers fewer columns. A join input whose
+  columns are all read above, keys included, is left as it was, so most plans
+  gain no node at all.
+- **Late materialization here means copying a column only where it is read.**
+  The scans and filters of the in-memory engine already copy nothing; they hand
+  vectors up with a selection. Joins are where columns are first copied, so
+  joins are where unread columns cost something.
+- **Q13 is where it pays.** In `LateBenchmark` at SF1, Q13's counts ran about
+  1.4x faster with the rule, on one thread and on eight. A profile after the
+  change puts about 54% of samples in `LIKE` and about 4% in join copies. Q3, Q12 and Q14 change by under 6% either way,
+  because the columns they drop are a few ints and dates.
+- **The row engine pays for the extra node on the probe side.** Its projection
+  is a view that redirects every column read, one more call per probe row.
+  ROW_TUNED Q13 gets about 1.2x faster, since its build side copies less, but
+  Q3 gets about 6% slower. The engines still run the same optimized plan, so the
+  engine comparisons stay like for like.
+- **Decoding file columns after the filter was measured, and not built.**
+  Deferring a column's decode until its rows survive helps only columns read
+  just for survivors. In Q6 over a colfile that is only `l_extendedprice`,
+  which is stored `PLAIN`, and a JFR profile of Q6 at SF1 put 0 of 745 samples
+  in decoding it. The decode time is in the dictionary columns the filter
+  reads anyway.
+- **Unit tests check the plans, the matrix checks the answers.**
+  `LateMaterializationTest` pins which columns reach each join, including a
+  join under a join and a left join's `ON` filter. Every oracle suite runs with
+  `late` off as one of its variants, so each query is checked against DuckDB
+  with and without it. Six planted bugs, from dropping a join key to skipping
+  the build side, were each caught.
